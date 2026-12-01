@@ -6,13 +6,36 @@
 <link rel="icon" href="data:,">
 <title>GILTWAKE — a privateer's ledger in ten seas, in true 3D</title>
 <style>
+  /* Anton — one heavy condensed display face, vendored locally like
+     the three.js build: titles, big numbers, panel headers, buttons.
+     No runtime network loads; the file is a static asset of the game. */
+  @font-face { font-family: 'Anton'; src: url('fonts/anton.woff2') format('woff2');
+    font-weight: 400; font-style: normal; font-display: swap; }
   html, body { margin: 0; padding: 0; overflow: hidden; background: #0d2733; height: 100%;
     font-family: Georgia, 'Times New Roman', serif; color: #14213d; }
   #sea { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-  .paper { background: linear-gradient(180deg, #f6ecd2, #ecdcae); border: 2px solid #5d4126;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.45), inset 0 0 0 1px #fff8; }
-  .navy { background: rgba(13, 32, 48, 0.88); color: #f3e5c3; border: 2px solid #0a1a28;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+  /* Parchment panels in the reference grammar: a heavy navy double
+     frame — an outer navy rule, a gold hairline inside it — and a
+     gold stud nailed into each corner (four radial-gradient dots
+     riding over the parchment gradient). */
+  .paper { border: 3px solid #1d3557;
+    background:
+      radial-gradient(circle at 9px 9px, #d9a441 3.4px, #7a5a16 4.4px, rgba(0,0,0,0) 5.2px),
+      radial-gradient(circle at calc(100% - 9px) 9px, #d9a441 3.4px, #7a5a16 4.4px, rgba(0,0,0,0) 5.2px),
+      radial-gradient(circle at 9px calc(100% - 9px), #d9a441 3.4px, #7a5a16 4.4px, rgba(0,0,0,0) 5.2px),
+      radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), #d9a441 3.4px, #7a5a16 4.4px, rgba(0,0,0,0) 5.2px),
+      linear-gradient(180deg, #f6ecd2, #ecdcae);
+    background-repeat: no-repeat;
+    box-shadow: 0 3px 12px rgba(0,0,0,0.5), inset 0 0 0 2px #d9a441, inset 0 0 0 4px rgba(29,53,87,0.35); }
+  .navy { background: rgba(16, 36, 58, 0.92); color: #f3e5c3; border: 2px solid #0a1a28;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.5), inset 0 0 0 1px rgba(217,164,65,0.55); }
+  /* The dimmer behind the three takeover screens (boarding, prize,
+     chart): the paired ships stay visible, the sailing paper goes. */
+  #dimmer { position: fixed; inset: 0; background: rgba(7, 17, 27, 0.52); z-index: 7; display: none; }
+  body.takeover #dimmer { display: block; }
+  body.takeover #chart-panel, body.takeover #wind-panel, body.takeover #bottom-bar,
+  body.takeover #prompt-line, body.takeover #scene-hud, body.takeover #top-strip,
+  body.takeover #letter-banner, body.takeover #sighting-line { display: none !important; }
 
   #top-strip { position: fixed; top: 8px; left: 50%; transform: translateX(-50%);
     padding: 5px 18px; font-weight: bold; font-size: 15px; letter-spacing: 0.06em; white-space: nowrap; z-index: 5; }
@@ -82,70 +105,109 @@
   #prompt-line { position: fixed; bottom: 148px; left: 50%; transform: translateX(-50%); z-index: 5;
     font-size: 14.5px; font-weight: bold; color: #ffd777; text-shadow: 0 1px 3px #000, 0 0 10px rgba(0,0,0,0.8); white-space: nowrap; }
 
-  #board-panel { position: fixed; top: 52%; left: 50%; transform: translateX(-50%); width: 600px;
-    padding: 14px 18px; z-index: 8; }
-  #board-title { font-size: 21px; font-weight: 900; text-align: center; margin-bottom: 6px; }
+  #board-panel { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 680px;
+    max-width: calc(100% - 28px); padding: 16px 20px; z-index: 8; }
+  #board-title { font-size: 27px; text-align: center; margin-bottom: 8px; color: #1d3557; letter-spacing: 0.03em; }
   .board-side { font-size: 13px; font-weight: bold; margin-top: 5px; }
   .board-side b { font-size: 16px; }
-  .board-track { height: 13px; background: #d8c491; border: 1.5px solid #5d4126; margin-top: 2px; }
+  .board-track { height: 14px; background: #d8c491; border: 2px solid #1d3557; margin-top: 2px; }
   .board-track i { display: block; height: 100%; }
-  #board-ours-fill { background: #27506e; } #board-theirs-fill { background: #a8232a; }
-  #board-round { text-align: center; font-weight: 900; font-size: 14.5px; margin: 9px 0 5px; color: #a8232a; }
-  #board-log { font-size: 12.5px; line-height: 1.45; min-height: 58px; color: #223140; }
-  .board-btns { display: flex; gap: 8px; margin-top: 8px; }
-  .board-btns button { flex: 1; font-family: inherit; font-weight: 900; font-size: 12.5px; padding: 8px 4px;
-    background: #14213d; color: #f3e5c3; border: 1.5px solid #d9a441; cursor: pointer; }
-  .board-btns button:hover { background: #a8232a; }
-  .board-btns button small { display: block; font-weight: normal; font-size: 10px; color: #d9c491; }
+  #board-ours-fill { background: #1d5f6e; } #board-theirs-fill { background: #b3392e; }
+  #board-grape { font-size: 12.5px; font-weight: 900; color: #8e6a00; margin-top: 6px; letter-spacing: 0.03em; }
+  #board-round { text-align: center; font-size: 16px; margin: 10px 0 5px; color: #b3392e; letter-spacing: 0.04em; }
+  #board-log { font-size: 13px; line-height: 1.5; min-height: 58px; color: #223140; font-weight: bold; }
+  #board-log .won { color: #2e6b34; }
+  #board-log .lost { color: #b3392e; }
+  #board-log .grape { color: #8e6a00; }
+  .board-btns { display: flex; gap: 9px; margin-top: 10px; }
+  .board-btns button { flex: 1; font-family: 'Anton', 'Arial Narrow', sans-serif; font-size: 14.5px; letter-spacing: 0.03em;
+    padding: 10px 4px 8px; background: linear-gradient(180deg, #f6ecd2, #e6d3a3); color: #1d3557;
+    border: 2.5px solid #1d3557; cursor: pointer; box-shadow: inset 0 0 0 1.5px rgba(217,164,65,0.7); }
+  .board-btns button:hover, .board-btns button.rec { background: linear-gradient(180deg, #eec25e, #d9a441); color: #14213d; }
+  .board-btns button small { display: block; font-family: Georgia, serif; font-weight: normal; font-size: 10px; color: #5d4126; margin-top: 2px; }
 
-  #scene-hud { position: fixed; top: 330px; left: 50%; transform: translateX(-50%); z-index: 5;
-    text-align: center; pointer-events: none; }
-  #scene-range { display: inline-block; font-size: 16.5px; font-weight: 900; color: #f3e5c3;
-    background: rgba(20,33,61,0.72); border: 1.5px solid #d9a441; padding: 3px 14px; }
-  #roll-dial { display: block; margin: 2px auto 0; }
-  #scene-roll-state { font-size: 13px; font-weight: 900; color: #ffd777; text-shadow: 0 1px 3px #000; }
+  /* The gunnery furniture rides ON the target now: a compact red
+     range pill and a small roll dial beside it, positioned each frame
+     from the target's projected screen position (hud.sceneHud). */
+  #scene-hud { position: fixed; z-index: 6; display: flex; align-items: flex-start; gap: 7px;
+    transform: translate(-50%, -118%); pointer-events: none; }
+  #scene-range { font-family: 'Anton', 'Arial Narrow', sans-serif; font-size: 16px; letter-spacing: 0.05em;
+    color: #f6ecd2; background: linear-gradient(180deg, #c0452f, #9c2b1e); border: 2px solid #6d150d;
+    border-radius: 999px; padding: 4px 13px 3px; box-shadow: 0 2px 8px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(246,236,210,0.5);
+    white-space: nowrap; margin-top: 9px; }
+  #roll-box { text-align: center; }
+  #roll-dial { display: block; margin: 0 auto; }
+  #scene-roll-state { font-family: 'Anton', 'Arial Narrow', sans-serif; font-size: 10.5px; letter-spacing: 0.04em;
+    color: #ffd777; background: rgba(16,36,58,0.72); padding: 1px 5px; margin-top: 1px; white-space: nowrap; }
 
-  #prize-panel { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 660px;
-    padding: 14px 18px; z-index: 8; }
-  #prize-title { font-size: 21px; font-weight: 900; text-align: center; margin-bottom: 4px; }
+  #prize-panel { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 780px;
+    max-width: calc(100% - 28px); padding: 16px 20px 14px; z-index: 8; }
+  /* The prize headline at poster scale: gold display type struck
+     through with a navy offset, the way a broadside poster shouts. */
+  #prize-title { font-size: 47px; text-align: center; line-height: 1.02; letter-spacing: 0.03em;
+    color: #d9a441; -webkit-text-stroke: 1.5px #14213d; text-shadow: 0 2.5px 0 #14213d, 0 5px 14px rgba(0,0,0,0.35); }
+  #prize-subtitle { text-align: center; font-size: 15px; letter-spacing: 0.05em; color: #1d3557; margin: 2px 0 8px; }
   .prize-cols { display: flex; gap: 16px; }
   .prize-col { flex: 1; }
   #prize-goods .prow b { min-width: 52px; text-align: right; }
-  #prize-goods .prow span:nth-child(2) { min-width: 58px; text-align: right; color: #5d4126; font-size: 11px; }
-  #prize-goods .total { border-top: 1.5px solid #5d4126; font-weight: 900; padding-top: 3px; }
+  #prize-goods .prow span:nth-child(3) { min-width: 58px; text-align: right; color: #5d4126; font-size: 11px; }
+  #prize-goods .total { border-top: 2px solid #1d3557; font-weight: 900; padding-top: 3px; }
   #prize-goods .gold { color: #8e6a00; font-weight: bold; }
+  #prize-goods .chip { flex: 0 0 11px; width: 11px; height: 11px; border: 1.5px solid rgba(20,33,61,0.65); display: inline-block; }
+  #prize-goods .prow span:nth-child(2) { flex: 1; }
+  .commission-banner { margin-top: 7px; padding: 4px 8px; background: linear-gradient(180deg, #35794a, #2e6b34);
+    color: #f6ecd2; font-size: 12px; letter-spacing: 0.03em; display: flex; justify-content: space-between;
+    border: 2px solid #173d20; }
   .facrow { display: flex; align-items: center; gap: 7px; font-size: 11.5px; margin-top: 4px; }
   .facname { flex: 1; font-weight: bold; }
-  .facbar { position: relative; flex: 1.2; height: 11px; background: linear-gradient(90deg, #a8232a, #d8c491 50%, #2e6b34); border: 1.5px solid #5d4126; }
+  .facbar { position: relative; flex: 1.2; height: 11px; background: linear-gradient(90deg, #b3392e, #d8c491 50%, #2e6b34); border: 1.5px solid #1d3557; }
   .facbar i { position: absolute; top: -3px; width: 3.5px; height: 15px; background: #14213d; }
   .facrow b { min-width: 64px; text-align: right; }
   #prize-stats { display: flex; gap: 6px; margin-top: 9px; }
-  #prize-stats .stat { flex: 1; border: 1.5px solid #5d4126; background: #fff6; text-align: center; padding: 3px 1px; }
-  #prize-stats .stat b { display: block; font-size: 17px; } #prize-stats .stat span { font-size: 9px; font-weight: bold; color: #5d4126; }
-  #prize-feats { margin-top: 8px; font-size: 11px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  #prize-stats .stat { flex: 1; border: 2px solid #1d3557; background: rgba(255,255,255,0.45); text-align: center; padding: 4px 1px 3px; }
+  #prize-stats .stat b { display: block; font-size: 24px; color: #1d3557; } #prize-stats .stat span { font-size: 9px; font-weight: bold; color: #5d4126; }
+  #prize-feats { margin-top: 9px; font-size: 11px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
   .featlab { font-weight: 900; margin-right: 3px; }
-  .featicon { border: 1.5px solid #5d4126; padding: 2px 4px; font-weight: 900; font-size: 9.5px; color: #8a7a55; background: #fff6; }
-  .featicon.won { color: #f3e5c3; background: #a87b12; }
+  /* Feats as round coloured seals, not letter chips: a wax disc with
+     the feat's initials, gold once sealed, pale parchment until then. */
+  .featicon { width: 29px; height: 29px; border-radius: 50%; border: 2px solid #8a7a55; display: inline-flex;
+    align-items: center; justify-content: center; font-size: 9px; color: #8a7a55; background: rgba(255,255,255,0.4); }
+  .featicon.won { color: #14213d; background: radial-gradient(circle at 38% 34%, #eec25e, #c1922e); border-color: #7a5a16;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
   #prize-notoriety { margin-top: 9px; }
-  .rankrow { display: flex; justify-content: space-between; font-size: 11.5px; padding: 0 4px; }
-  .rankrow.now { background: #14213d; color: #ffd777; font-weight: 900; }
-  #prize-voyage { font-style: italic; font-size: 12.5px; color: #223140; margin-top: 8px; text-align: center; }
+  .rankrow { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; padding: 1.5px 6px; }
+  .rankrow.now { background: linear-gradient(180deg, #eec25e, #d9a441); color: #14213d; font-weight: 900;
+    border: 1.5px solid #7a5a16; }
+  .rankrow .nextgo { color: #b3392e; font-weight: 900; font-size: 10.5px; letter-spacing: 0.02em; }
+  #prize-voyage { margin-top: 10px; text-align: center; background: rgba(16,36,58,0.92); color: #f3e5c3;
+    font-size: 13px; letter-spacing: 0.05em; padding: 4px 8px 3px; border: 1.5px solid #d9a441; }
   .prize-btns { display: flex; gap: 8px; margin-top: 10px; }
-  .prize-btns button { flex: 1; font-family: inherit; font-weight: 900; font-size: 12.5px; padding: 8px 3px;
-    background: #14213d; color: #f3e5c3; border: 1.5px solid #d9a441; cursor: pointer; }
-  .prize-btns button:hover { background: #a8232a; }
-  .prize-btns button small { display: block; font-weight: normal; font-size: 9.5px; color: #d9c491; }
+  .prize-btns button { flex: 1; font-family: 'Anton', 'Arial Narrow', sans-serif; font-size: 13.5px; letter-spacing: 0.03em;
+    padding: 9px 3px 7px; background: #14213d; color: #f3e5c3; border: 2px solid #d9a441; cursor: pointer; }
+  .prize-btns button:hover { background: #b3392e; }
+  .prize-btns button.primary { background: linear-gradient(180deg, #eec25e, #d9a441); color: #14213d; border-color: #7a5a16; }
+  .prize-btns button.primary:hover { background: linear-gradient(180deg, #f4cd72, #e2b04a); }
+  .prize-btns button small { display: block; font-family: Georgia, serif; font-weight: normal; font-size: 9.5px; color: #d9c491; }
+  .prize-btns button.primary small { color: #5d4126; }
 
-  #great-chart { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 1180px;
-    max-width: calc(100% - 24px); padding: 12px 16px; z-index: 8; }
-  #great-chart h3 { margin: 0 0 6px; font-size: 19px; text-align: center; }
+  #great-chart { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 1220px;
+    max-width: calc(100% - 20px); padding: 12px 16px; z-index: 8; }
+  #great-chart h3 { margin: 0 0 7px; font-size: 25px; text-align: center; color: #1d3557; letter-spacing: 0.04em; }
   .chart-cols { display: flex; gap: 14px; }
-  #big-chart { border: 1.5px solid #5d4126; }
-  #chart-side { width: 252px; font-size: 12.5px; }
+  #big-chart { border: 2px solid #1d3557; }
+  #chart-side { width: 288px; font-size: 12px; }
   #chart-side .crow { margin-top: 5px; }
-  #chart-side .wanted { color: #a8232a; font-weight: bold; }
-  .chartchar { font-size: 16px; font-weight: 900; color: #a8232a; margin-top: 4px; }
-  .chart-foot { text-align: center; font-size: 11.5px; color: #5d4126; margin-top: 7px; font-weight: bold; }
+  #chart-side .wanted { color: #b3392e; font-weight: bold; }
+  .searow { padding: 3px 5px 2px; border-bottom: 1px solid rgba(93,65,38,0.4); line-height: 1.3; }
+  .searow b { font-size: 12.5px; color: #1d3557; }
+  .searow .trait { color: #b3392e; font-size: 10.5px; letter-spacing: 0.03em; float: right; }
+  .searow .trade { color: #5d4126; font-size: 10.5px; font-weight: bold; }
+  .searow.now { background: rgba(217,164,65,0.28); box-shadow: inset 2.5px 0 0 #b3392e; }
+  .chartchar { font-size: 16px; font-weight: 900; color: #b3392e; margin-top: 4px; }
+  /* The manifest strip along the chart's foot: every system in the
+     game, counted in one bold condensed line. */
+  .chart-foot { text-align: center; font-size: 13.5px; color: #f3e5c3; margin-top: 8px; letter-spacing: 0.045em;
+    background: rgba(16,36,58,0.94); border: 1.5px solid #d9a441; padding: 5px 8px 4px; }
 
   #port-panel { position: fixed; top: 96px; right: 10px; width: 800px; max-height: calc(100% - 270px);
     overflow-y: auto; padding: 10px 14px; z-index: 8; }
@@ -184,20 +246,30 @@
     padding: 9px 34px; background: #a8232a; color: #f6ecd2; border: 2px solid #5d1414; cursor: pointer; }
   #sail-btn:hover { background: #c22e35; }
 
-  /* Poster lettering for the loud lines: chunky condensed display type. */
+  /* Poster lettering for the loud lines: Anton, the vendored heavy
+     condensed display face, with condensed system faces behind it. */
   #banner-big, #banner-sub, #top-strip, #sea-name, #letter-banner, .counter,
   .port-head, .port-col h4, .title-card h1, .res-grid b, #board-text, .side,
-  .shotline, .ptitle, #class-line, #wind-text, #sail-btn, .res-again {
-    font-family: 'Noto Sans SemiCondensed', 'Noto Sans Condensed', 'Arial Narrow', 'Liberation Sans Narrow', sans-serif;
+  .shotline, .ptitle, #class-line, #wind-text, #sail-btn, .res-again,
+  #board-title, #board-round, #prize-title, #prize-subtitle, #prize-voyage,
+  #prize-stats .stat b, .featicon, #great-chart h3, .chart-foot, .searow b,
+  .commission-banner, #results-panel h2, #pos-text, .board-side, #board-grape {
+    font-family: 'Anton', 'Noto Sans SemiCondensed', 'Arial Narrow', 'Liberation Sans Narrow', sans-serif;
+    font-weight: 400;
   }
-  #banner-big { font-size: 76px; }
-  .counter b { font-size: 20px; }
+  #banner-big { font-size: 78px; letter-spacing: 0.05em; }
+  .counter b { font-size: 21px; }
+  .counter { border-color: #1d3557; box-shadow: 0 2px 8px rgba(0,0,0,0.4), inset 0 0 0 1.5px rgba(217,164,65,0.65); }
   .res-grid b { font-size: 19px; }
-  #banner-sub { background: linear-gradient(180deg, #8e2318, #6d150d); }
+  #banner-sub { background: linear-gradient(180deg, #b3392e, #7a1f16); }
+  .side { background: #b3392e; }
+  .side.ready { background: #2e6b34; }
+  .shotline { color: #b3392e; }
 </style>
 </head>
 <body>
 <canvas id="sea"></canvas>
+<div id="dimmer"></div>
 
 <div id="top-strip" class="paper"></div>
 <div id="letter-banner" class="navy" style="display:none"></div>
@@ -225,8 +297,10 @@
 
 <div id="scene-hud" style="display:none">
   <div id="scene-range"></div>
-  <canvas id="roll-dial" width="170" height="96"></canvas>
-  <div id="scene-roll-state"></div>
+  <div id="roll-box">
+    <canvas id="roll-dial" width="54" height="54"></canvas>
+    <div id="scene-roll-state"></div>
+  </div>
 </div>
 
 <div id="board-panel" class="paper" style="display:none">
@@ -235,6 +309,7 @@
   <div class="board-track"><i id="board-ours-fill"></i></div>
   <div class="board-side">HER DEFENDERS <b id="board-theirs"></b></div>
   <div class="board-track"><i id="board-theirs-fill"></i></div>
+  <div id="board-grape"></div>
   <div id="board-round"></div>
   <div id="board-log"></div>
   <div class="board-btns">
@@ -246,6 +321,7 @@
 
 <div id="prize-panel" class="paper" style="display:none">
   <div id="prize-title"></div>
+  <div id="prize-subtitle"></div>
   <div class="prize-cols">
     <div class="prize-col">
       <div class="ptitle">PLUNDER MANIFEST</div>
@@ -261,7 +337,7 @@
   </div>
   <div id="prize-voyage"></div>
   <div class="prize-btns">
-    <button id="prize-btn-plunder">PLUNDER HER [ENTER]<small>cargo and coin over the side</small></button>
+    <button id="prize-btn-plunder" class="primary">PLUNDER HER [ENTER]<small>cargo and coin over the side</small></button>
     <button id="prize-btn-take">TAKE HER [T]<small>sail her, or send her in</small></button>
     <button id="prize-btn-sink">SINK HER [K]<small>salvage, and down she goes</small></button>
     <button id="prize-btn-consort">CONSORT [O]<small>she fights beside you</small></button>
@@ -274,7 +350,7 @@
     <canvas id="big-chart" width="880" height="480"></canvas>
     <div id="chart-side"></div>
   </div>
-  <div class="chart-foot">SAIL HER WITH W/S AND A/D • THE SWEEP IS YOUR LOOKOUT'S GLASS • WANTED PINS ARE LAST REPORTS, NOT PROMISES</div>
+  <div class="chart-foot" id="chart-foot">14 SHIP CLASSES · 10 SEAS · 30 PORTS · 150 ISLES · 84 COMMISSIONS · 7 SHOT TYPES · 14 CAPTAINS · 7 SEA LORDS · 12 TREASURE CHARTS · 20 FEATS</div>
 </div>
 
 <div id="bottom-bar">

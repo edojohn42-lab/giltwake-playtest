@@ -156,28 +156,40 @@ function stage(name) {
   if (name === 'cover') {
     p.x = 3950; p.z = -120; p.heading = 1.35; p.speedKn = 5.5;
     game.wind.dir = -0.35; game.wind.kn = 14; game.wind.targetDir = -0.35; game.wind.targetKn = 14;
-    const enemy = spawnStagedCaptain(game, 7, p.x + Math.sin(1.35 + 0.85) * 108, p.z + Math.cos(1.35 + 0.85) * 108);
+    // The reference composition: our ship smaller in the frame, the
+    // enemy at honest combat distance ahead, and the chain broadside
+    // caught mid-flight between them — the arc is the picture. She
+    // holds her station (no AI wander) so the long software-rendered
+    // staging cannot sail her out of the frame.
+    const enemy = spawnStagedCaptain(game, 7, p.x + Math.sin(1.35 + 0.72) * 210, p.z + Math.cos(1.35 + 0.72) * 210);
     enemy.heading = 2.4; enemy.sailSet = 0.85; enemy.hull = 74; enemy.crew = 26;
-    game.sighting = { ship: enemy, dist: 108 };
+    enemy.aiState = 'hold'; enemy.speedKn = 0;
+    game.sighting = { ship: enemy, dist: 210 };
     const banner = { kind: 'banner', big: 'BROADSIDE!', sub: 'THE WHOLE STARBOARD SIDE — CHAIN SHOT' };
     setTimeout(() => {
       fireBroadside(game, p, 'S', enemy, 1);
       game.events.push(banner);
       sfx.boom();
     }, 350);
-    // A second broadside a breath later, so a still taken at any
-    // moment of the staging catches shot in the air and fresh smoke.
+    // Second and third broadsides a breath apart, so a still taken
+    // at any moment of the staging catches shot in the air and
+    // fresh smoke — the harness polls for flying shot before it
+    // freezes the frame, and the third salvo is timed for it.
     setTimeout(() => {
       p.reloadS = 0; p.powder = 6;
       fireBroadside(game, p, 'S', enemy, 1);
     }, 2900);
+    setTimeout(() => {
+      p.reloadS = 0; p.powder = 6;
+      fireBroadside(game, p, 'S', enemy, 1);
+    }, 5400);
     // Keep the banner on the paper across slow frames (staging only).
     let repeats = 0;
     const iv = setInterval(() => {
       game.events.push(banner);
       if (++repeats >= 5) clearInterval(iv);
     }, 800);
-    orbitYaw = 0.35; camDist = 50; orbitPitch = 0.3;
+    orbitYaw = 0.38; camDist = 105; orbitPitch = 0.16;
   }
   if (name === 'board') {
     // A boarding in its second round: the ships lashed together, the
@@ -347,6 +359,18 @@ function frame(nowMs) {
   if (game.mode === 'port' && prevMode !== 'port') hud.refreshPort(game);
   if (game.mode === 'over' && prevMode !== 'over') hud.showResults(game);
   prevMode = game.mode;
+  // The HUD's range pill and roll dial ride on the nearest foe: hand
+  // the HUD her screen position, projected through the renderer's
+  // camera (last frame's pose — she moves smoothly, so it tracks).
+  {
+    let foe = null, fd = 1e9;
+    for (const e of game.enemies) {
+      if (e.sunk || e.kind === 'consort') continue;
+      const dd = dist(game.player, e);
+      if (dd < fd) { fd = dd; foe = e; }
+    }
+    hud.targetScreen = foe ? sea.project(foe.x, 14, foe.z) : null;
+  }
   hud.update(game, now);
   // Camera: over the shoulder, orbiting where the mouse asks. With
   // a prize lashed alongside — boarding or the prize screen — the

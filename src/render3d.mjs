@@ -854,6 +854,7 @@ class TrailDots {
     this.cursor = 0;
     this.pos = new Float32Array(this.max * 3);
     this.col = new Float32Array(this.max * 3);
+    this.base = new Float32Array(this.max * 3);
     this.life = new Float32Array(this.max);
     for (let i = 0; i < this.max; i++) this.pos[i * 3 + 1] = -60;
     this.geo = new T.BufferGeometry();
@@ -866,11 +867,12 @@ class TrailDots {
     this.points.frustumCulled = false;
     scene.add(this.points);
   }
-  drop(x, y, z) {
+  drop(x, y, z, r = 1, g = 0.9, b = 0.62) {
     const j = this.cursor;
     this.cursor = (this.cursor + 1) % this.max;
     this.pos.set([x, y, z], j * 3);
-    this.col.set([1, 0.9, 0.62], j * 3);
+    this.base.set([r, g, b], j * 3);
+    this.col.set([r, g, b], j * 3);
     this.life[j] = 0.85;
   }
   step(dt) {
@@ -878,8 +880,8 @@ class TrailDots {
       if (this.life[j] <= 0) continue;
       this.life[j] -= dt;
       if (this.life[j] <= 0) { this.pos[j * 3 + 1] = -60; continue; }
-      const f = this.life[j] / 0.85;
-      this.col.set([0.35 + 0.65 * f, 0.5 + 0.4 * f, 0.55 + 0.07 * f], j * 3);
+      const f = 0.3 + 0.7 * (this.life[j] / 0.85);
+      this.col.set([this.base[j * 3] * f, this.base[j * 3 + 1] * f, this.base[j * 3 + 2] * f], j * 3);
     }
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;
@@ -1070,22 +1072,94 @@ export class Sea3D {
     this.fixRing.rotation.x = Math.PI / 2;
     this.fixRing.visible = false;
     this.scene.add(this.fixRing);
-    // Cannonball pools.
-    this.ballMeshes = [];
-    const ballGeo = new T.SphereGeometry(0.85, 7, 6);
-    for (let i = 0; i < 48; i++) {
-      const m = new T.Mesh(ballGeo, new T.MeshBasicMaterial({ color: 0x14161a }));
-      m.visible = false;
-      this.scene.add(m);
-      this.ballMeshes.push(m);
+    // Cannonball pools, one per shot grammar — the reference reads
+    // its shot at a glance, and so must ours: round shot big dark
+    // iron, chain shot a chain of large gold rings, bar shot two
+    // balls on a tumbling bar, grape and canister tight clusters,
+    // fire pots and heated shot glowing.
+    const ironMat = new T.MeshBasicMaterial({ color: 0x14161a });
+    const goldMat = new T.MeshBasicMaterial({ color: 0xd9961c });
+    const fireMat = new T.MeshBasicMaterial({ color: 0xff7a26 });
+    const mkPool = (make, n) => {
+      const pool = [];
+      for (let i = 0; i < n; i++) {
+        const m = make();
+        m.visible = false;
+        this.scene.add(m);
+        pool.push(m);
+      }
+      return pool;
+    };
+    const ballGeoBig = new T.SphereGeometry(1.3, 8, 7);
+    this.roundMeshes = mkPool(() => new T.Mesh(ballGeoBig, ironMat), 40);
+    const ringGeo = new T.TorusGeometry(2.2, 0.62, 6, 14);
+    this.chainMeshes = mkPool(() => new T.Mesh(ringGeo, goldMat), 40);
+    const barBallGeo = new T.SphereGeometry(1.05, 7, 6);
+    const barGeo = new T.CylinderGeometry(0.34, 0.34, 4.6, 5);
+    barGeo.rotateZ(Math.PI / 2);
+    this.barMeshes = mkPool(() => {
+      const grp = new T.Group();
+      const b1 = new T.Mesh(barBallGeo, ironMat); b1.position.x = -2.3;
+      const b2 = new T.Mesh(barBallGeo, ironMat); b2.position.x = 2.3;
+      grp.add(b1, b2, new T.Mesh(barGeo, ironMat));
+      return grp;
+    }, 24);
+    const clustGeo = new T.SphereGeometry(0.78, 6, 5);
+    const mkCluster = () => mkPool(() => {
+      const grp = new T.Group();
+      for (const [ox, oy, oz] of [[0, 0, 0], [1.1, 0.5, 0.4], [-1.0, 0.6, -0.5], [0.3, -0.8, 0.9], [-0.5, -0.4, -1.0]]) {
+        const s = new T.Mesh(clustGeo, ironMat);
+        s.position.set(ox, oy, oz);
+        grp.add(s);
+      }
+      return grp;
+    }, 24);
+    this.grapeMeshes = mkCluster();
+    this.canMeshes = mkCluster();
+    const ballGeoFire = new T.SphereGeometry(1.15, 7, 6);
+    this.fireMeshes = mkPool(() => new T.Mesh(ballGeoFire, fireMat), 24);
+    this.shotPools = [this.roundMeshes, this.chainMeshes, this.grapeMeshes, this.fireMeshes,
+      this.barMeshes, this.canMeshes, this.fireMeshes];
+    // The arc's shadow on the water: a line of dark dots along the
+    // trajectory's ground track, converging on the fall point.
+    const dotGeo = new T.CircleGeometry(3.1, 10);
+    dotGeo.rotateX(-Math.PI / 2);
+    this.shadowDots = new T.InstancedMesh(dotGeo,
+      new T.MeshBasicMaterial({ color: 0x0d2733, transparent: true, opacity: 0.5, depthWrite: false }), 26);
+    this.shadowDots.frustumCulled = false;
+    this.shadowDots.visible = false;
+    this.scene.add(this.shadowDots);
+    // The target marker on the water: a red pill with a white cross
+    // at the fall point of the current aim, gently pulsing.
+    this.targetMarker = new T.Group();
+    const pill = new T.Mesh(new T.CylinderGeometry(6.4, 6.4, 0.7, 20),
+      new T.MeshBasicMaterial({ color: 0xb3392e }));
+    pill.scale.z = 0.62;
+    this.targetMarker.add(pill);
+    const crossMat = new T.MeshBasicMaterial({ color: 0xf6ecd2 });
+    const c1 = new T.Mesh(new T.BoxGeometry(8.6, 0.5, 2.1), crossMat); c1.position.y = 0.55;
+    const c2 = new T.Mesh(new T.BoxGeometry(2.1, 0.5, 5.4), crossMat); c2.position.y = 0.55;
+    this.targetMarker.add(c1, c2);
+    this.targetMarker.visible = false;
+    this.scene.add(this.targetMarker);
+    // Splash pool: an expanding pale-gold ring and a dark oval under
+    // it wherever shot meets water, living about a second.
+    this.splashes = [];
+    const splashRingGeo = new T.RingGeometry(0.86, 1.18, 26);
+    splashRingGeo.rotateX(-Math.PI / 2);
+    const splashOvalGeo = new T.CircleGeometry(1, 20);
+    splashOvalGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 24; i++) {
+      const ring = new T.Mesh(splashRingGeo, new T.MeshBasicMaterial({
+        color: 0xf2d492, transparent: true, opacity: 0, depthWrite: false }));
+      const oval = new T.Mesh(splashOvalGeo, new T.MeshBasicMaterial({
+        color: 0x0d2733, transparent: true, opacity: 0, depthWrite: false }));
+      ring.visible = oval.visible = false;
+      ring.position.y = 0.22; oval.position.y = 0.14;
+      this.scene.add(ring); this.scene.add(oval);
+      this.splashes.push({ ring, oval, age: 9 });
     }
-    this.fireMeshes = [];
-    for (let i = 0; i < 16; i++) {
-      const m = new T.Mesh(ballGeo, new T.MeshBasicMaterial({ color: 0xff7a26 }));
-      m.visible = false;
-      this.scene.add(m);
-      this.fireMeshes.push(m);
-    }
+    this.splashCursor = 0;
     // The aim arc: the cannon arc drawn ahead of the guns.
     this.arcGeo = new T.BufferGeometry();
     this.arcPos = new Float32Array(26 * 3);
@@ -1116,6 +1190,18 @@ export class Sea3D {
     this.camera.updateProjectionMatrix();
   }
 
+  // Project a world point to screen pixels with the renderer's own
+  // camera (one frame stale at worst — the HUD rides on it smoothly).
+  // Returns null when the point is behind the camera.
+  project(x, y, z) {
+    const v = new T.Vector3(x, y, z).project(this.camera);
+    if (v.z > 1 || v.z < -1) return null;
+    return {
+      x: (v.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+    };
+  }
+
   meshFor(ship) {
     let m = this.shipMeshes.get(ship.id);
     if (!m) {
@@ -1128,7 +1214,18 @@ export class Sea3D {
   }
 
   spawnEffect(e, game) {
-    if (e.kind === 'splash') this.particles.burst(e.x, 3, e.z, 16, 0xeaf6f6, 7, 13, 26);
+    if (e.kind === 'splash') {
+      this.particles.burst(e.x, 3, e.z, 16, 0xeaf6f6, 7, 13, 26);
+      // The ring-and-oval splash: a pale-gold ring swelling outward
+      // over a darkening oval, with the spray the particles carry —
+      // about a second of life, for every shot that finds the water.
+      const s = this.splashes[this.splashCursor];
+      this.splashCursor = (this.splashCursor + 1) % this.splashes.length;
+      s.age = 0;
+      s.ring.position.set(e.x, 0.22, e.z);
+      s.oval.position.set(e.x, 0.14, e.z);
+      s.ring.visible = s.oval.visible = true;
+    }
     if (e.kind === 'hit') {
       this.particles.burst(e.x, 6, e.z, 13, e.part === 'hull' ? 0x9a6a38 : 0xf0e6c8, 8, 9, 20);
       this.particles.burst(e.x, 5, e.z, 6, 0x5a5a5a, 4, 6, 4);
@@ -1233,26 +1330,45 @@ export class Sea3D {
     return m;
   }
 
-  // The dashed arc the gunners lay on the water toward the target.
+  // The dashed arc the gunners lay on the water toward the target —
+  // gold while chain shot is in the guns — with its shadow drawn on
+  // the water under it: dark dots along the ground track, converging
+  // on the fall point, where the red target pill rides.
   drawArc(game, target) {
-    if (!target) { this.arc.visible = false; return; }
+    if (!target) { this.arc.visible = false; this.shadowDots.visible = false; this.targetMarker.visible = false; return; }
     const p = game.player;
     const d = Math.hypot(target.x - p.x, target.z - p.z);
-    if (d > 780) { this.arc.visible = false; return; }
+    if (d > 780) { this.arc.visible = false; this.shadowDots.visible = false; this.targetMarker.visible = false; return; }
     this.arc.visible = true;
+    this.arc.material.color.setHex((game.shotIdx || 0) === 1 ? 0xffd777 : 0xffe9a8);
     const flight = clamp(d / 300, 0.5, 2.4);
     const tx = target.x + Math.sin(target.heading) * target.speedKn * 2.35 * 0.55;
     const tz = target.z + Math.cos(target.heading) * target.speedKn * 2.35 * 0.55;
+    const m4 = new T.Matrix4();
     for (let i = 0; i < 26; i++) {
       const f = i / 25;
+      const ax = lerp(p.x, tx, f), az = lerp(p.z, tz, f);
       this.arcPos.set([
-        lerp(p.x, tx, f),
+        ax,
         7 + 30 * flight * 0.5 * f - 30 * flight * flight * f * f + 2,
-        lerp(p.z, tz, f),
+        az,
       ], i * 3);
+      // The shadow dot: same x/z, laid on the water, growing a shade
+      // as the arc nears its fall so the eye lands where she will.
+      const ds = 0.7 + f * 0.7;
+      m4.makeScale(ds, 1, ds);
+      m4.setPosition(ax, 0.07, az);
+      this.shadowDots.setMatrixAt(i, m4);
     }
     this.arcGeo.attributes.position.needsUpdate = true;
     this.arc.computeLineDistances();
+    this.shadowDots.instanceMatrix.needsUpdate = true;
+    this.shadowDots.visible = true;
+    // The target pill at the fall point, breathing gently.
+    const pulse = 1 + Math.sin(this.t * 5) * 0.07;
+    this.targetMarker.scale.set(pulse, 1, pulse);
+    this.targetMarker.position.set(tx, 0.35, tz);
+    this.targetMarker.visible = true;
   }
 
   render(game, camPos, camLook) {
@@ -1355,26 +1471,62 @@ export class Sea3D {
         this.shipMeshes.delete(id); this.wakes.delete(id);
       }
     }
-    let bi = 0, fi = 0;
+    // Shot in flight, each kind in its own grammar (see the pools):
+    // chain shot flies as a chain of gold rings face-on to its path
+    // and tumbling, bar shot tumbles end over end, the clusters spin.
+    const used = new Map();
     this.frameNo = (this.frameNo || 0) + 1;
+    let ballNo = 0;
     for (const b of game.balls) {
-      const isFire = b.shotIdx === 3 || b.shotIdx === 6; // fire pots and heated shot glow
-      const mesh = isFire ? this.fireMeshes[fi++] : this.ballMeshes[bi++];
-      if (!mesh) break;
+      const pool = this.shotPools[b.shotIdx] || this.roundMeshes;
+      const idx = used.get(pool) || 0;
+      used.set(pool, idx + 1);
+      const mesh = pool[idx];
+      if (!mesh) continue;
       mesh.visible = b.t >= 0;
-      mesh.position.set(b.px ?? b.x, b.py ?? 7, b.pz ?? b.z);
-      // A thread of smoke along the shot's path, and the dotted arc
-      // of the trajectory itself, hung in the air behind the ball.
+      const bx = b.px ?? b.x, by = b.py ?? 7, bz = b.pz ?? b.z;
+      mesh.position.set(bx, by, bz);
       if (b.t >= 0) {
-        if (this.frameNo % 2 === 0) this.trail.drop(b.px ?? b.x, b.py ?? 7, b.pz ?? b.z);
+        if (b.shotIdx === 1) {
+          // Rings face along the velocity, spinning as chain shot does.
+          mesh.lookAt(bx + b.vx, by + (b.vy - 60 * b.t), bz + b.vz);
+          mesh.rotateZ(this.t * 9 + ballNo * 1.7);
+        } else if (b.shotIdx === 4) {
+          mesh.rotation.set(this.t * 7 + ballNo, this.t * 5.3, ballNo * 2.1);
+        } else if (b.shotIdx === 2 || b.shotIdx === 5) {
+          mesh.rotation.set(ballNo * 1.3, this.t * 3 + ballNo, 0);
+        }
+        // The dotted arc hung behind the ball, in the shot's colour:
+        // gold for chain, ember for fire, pale iron for the rest.
+        if (this.frameNo % 2 === 0) {
+          if (b.shotIdx === 1) this.trail.drop(bx, by, bz, 1, 0.8, 0.3);
+          else if (b.shotIdx === 3 || b.shotIdx === 6) this.trail.drop(bx, by, bz, 1, 0.5, 0.18);
+          else this.trail.drop(bx, by, bz, 0.82, 0.86, 0.88);
+        }
         if (Math.random() < 0.3) {
-          this.particles.burst(b.px ?? b.x, (b.py ?? 7) + 0.4, b.pz ?? b.z, 1, 0xb9bcba, 0.3, 0.2, 1);
+          this.particles.burst(bx, by + 0.4, bz, 1, 0xb9bcba, 0.3, 0.2, 1);
         }
       }
+      ballNo++;
     }
-    for (; bi < this.ballMeshes.length; bi++) this.ballMeshes[bi].visible = false;
-    for (; fi < this.fireMeshes.length; fi++) this.fireMeshes[fi].visible = false;
+    for (const pool of new Set(this.shotPools)) {
+      const n = used.get(pool) || 0;
+      for (let j = n; j < pool.length; j++) pool[j].visible = false;
+    }
     this.trail.step(1 / 60);
+    // Splashes live about a second: the gold ring swells and thins,
+    // the dark oval spreads slower under it and lingers a breath.
+    for (const s of this.splashes) {
+      if (s.age > 1.15) { s.ring.visible = s.oval.visible = false; continue; }
+      s.age += 1 / 60;
+      const f = clamp(s.age / 1.0, 0, 1);
+      const rs = 2 + f * 15;
+      s.ring.scale.set(rs, 1, rs);
+      s.ring.material.opacity = 0.85 * (1 - f);
+      const os = 2 + f * 9;
+      s.oval.scale.set(os, 1, os);
+      s.oval.material.opacity = 0.34 * (1 - f * f);
+    }
     // Boarding crowds mass on the two locked decks, and thin as the
     // rounds are lost.
     const inBoard = game.mode === 'board' && game.board;

@@ -26,6 +26,11 @@ function squareOf(ship) {
 const $ = (id) => document.getElementById(id);
 const pips = (n, max) => '▮'.repeat(Math.min(n, max)) + '▯'.repeat(Math.max(0, Math.min(max, 14) - Math.min(n, max)));
 
+// One colour chip per good on the plunder manifest — spice reds,
+// leaf greens, metal greys — so a prize's cargo reads at a glance.
+const GOOD_CHIPS = ['#b3392e', '#c96a1e', '#8e6a00', '#5d7a2e', '#2e6b34', '#1d5f6e', '#27506e', '#5b2350',
+  '#7a4a16', '#a87b12', '#4a3a30', '#7fb2b5', '#d9a441', '#8a7a55', '#3f6030'];
+
 export class HUD {
   constructor() {
     this.el = {
@@ -44,12 +49,18 @@ export class HUD {
       sceneRollState: $('scene-roll-state'),
       boardTitle: $('board-title'), boardOurs: $('board-ours'), boardOursFill: $('board-ours-fill'),
       boardTheirs: $('board-theirs'), boardTheirsFill: $('board-theirs-fill'),
-      boardRound: $('board-round'), boardLog: $('board-log'),
-      prize: $('prize-panel'), prizeTitle: $('prize-title'), prizeGoods: $('prize-goods'),
+      boardRound: $('board-round'), boardLog: $('board-log'), boardGrape: $('board-grape'),
+      prize: $('prize-panel'), prizeTitle: $('prize-title'), prizeSubtitle: $('prize-subtitle'),
+      prizeGoods: $('prize-goods'),
       prizeFactions: $('prize-factions'), prizeStats: $('prize-stats'), prizeFeats: $('prize-feats'),
       prizeNotoriety: $('prize-notoriety'), prizeVoyage: $('prize-voyage'),
       chartPanel: $('great-chart'), bigChart: $('big-chart'), chartSide: $('chart-side'),
+      chartFoot: $('chart-foot'),
     };
+    // Where the current target sits on the screen, projected by the
+    // main loop from the renderer's camera: the range pill and the
+    // little roll dial ride on her, not on the middle of the screen.
+    this.targetScreen = null;
     this.bannerUntil = 0;
     this.noteUntil = 0;
     this.lastGlass = 30.05;
@@ -205,44 +216,54 @@ export class HUD {
     this.el.prize.style.display = game.mode === 'prize' && game.prize ? 'block' : 'none';
     this.el.chartPanel.style.display = game.mode === 'chart' ? 'block' : 'none';
     this.el.port.style.display = game.mode === 'port' ? 'block' : 'none';
+    // Takeover grammar: while one of the three screens is up, the
+    // sailing paper is struck and the sea behind is dimmed, so the
+    // screen reads as a poster laid over the fight, not a dialog.
+    const takeover = (game.mode === 'board' && !!game.board) || (game.mode === 'prize' && !!game.prize) || game.mode === 'chart';
+    document.body.classList.toggle('takeover', takeover);
   }
 
-  // The combat furniture ON the scene itself: a range badge over the
-  // water and the roll dial, its needle sweeping with the hull's own
-  // roll — the animated heart of the gunnery. The gold arc is the
-  // up-roll window; the state line counts the seconds down to it.
+  // The combat furniture ON the scene itself, riding on the target:
+  // a compact red pill that reads only her range in yards, and beside
+  // it a small round roll dial — needle sweeping with the hull's own
+  // roll, a gold arc for the up-roll window, and a caption under it
+  // counting the seconds down. The main loop projects the target's
+  // world position to screen space (this.targetScreen) each frame;
+  // the furniture is clamped inside the viewport and hidden when she
+  // is behind the camera.
   sceneHud(game, foe) {
     const p = game.player;
-    const show = !!foe && (game.mode === 'sail' || game.mode === 'board');
-    this.el.sceneHud.style.display = show ? 'block' : 'none';
+    const ts = this.targetScreen;
+    const show = !!foe && !!ts && (game.mode === 'sail' || game.mode === 'board');
+    this.el.sceneHud.style.display = show ? 'flex' : 'none';
     if (!show) return;
-    this.el.sceneRange.textContent = `RANGE ${Math.round(dist(p, foe))} YD — ${foe.name.toUpperCase()}`;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    this.el.sceneHud.style.left = `${clamp(ts.x, 112, vw - 112)}px`;
+    this.el.sceneHud.style.top = `${clamp(ts.y, 84, vh - 150)}px`;
+    this.el.sceneRange.textContent = `RANGE ${Math.round(dist(p, foe))} YD`;
     const cv = this.el.rollDial, g = cv.getContext('2d');
-    const W = cv.width, H = cv.height, cx = W / 2, cy = H - 4, R = W / 2 - 6;
-    g.clearRect(0, 0, W, H);
-    // A navy backing so the instrument reads against sky and water.
-    g.beginPath(); g.arc(cx, cy, R, Math.PI, 2 * Math.PI); g.closePath();
-    g.fillStyle = 'rgba(20,33,61,0.58)'; g.fill();
-    g.strokeStyle = '#f3e5c3'; g.lineWidth = 3; g.stroke();
-    // The up-roll window: rollPhase where sin < 0 and cos > 0.35,
-    // which in needle-fraction (sin mapped to 0..1) is 0.03..0.5 —
-    // the LEFT half of the dial, where the needle rides as she rises.
-    g.beginPath(); g.arc(cx, cy, R, Math.PI + 0.03 * Math.PI, Math.PI + 0.5 * Math.PI);
-    g.strokeStyle = '#e8b23a'; g.lineWidth = 6; g.stroke();
-    const frac = rollOf(p) * 0.5 + 0.5;
-    const a = Math.PI + frac * Math.PI;
+    const W = cv.width, cx = W / 2, cy = W / 2, R = W / 2 - 3;
+    g.clearRect(0, 0, W, W);
+    // The little brass-rimmed dial, navy-faced.
+    g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fillStyle = 'rgba(16,36,58,0.82)'; g.fill();
+    g.strokeStyle = '#d9a441'; g.lineWidth = 2.5; g.stroke();
+    // The up-roll window as a gold arc over the top-left quadrant:
+    // onUpRoll is sin(phase) < 0 with cos > 0.35, and the needle
+    // angle below maps roll -1..1 to the left..right of the top.
+    g.beginPath(); g.arc(cx, cy, R - 3.5, Math.PI * 1.02, Math.PI * 1.52);
+    g.strokeStyle = '#e8b23a'; g.lineWidth = 4; g.stroke();
+    const roll = rollOf(p);
+    const a = -Math.PI / 2 + roll * (Math.PI / 2) * 0.92;
     g.beginPath(); g.moveTo(cx, cy);
-    g.lineTo(cx + Math.cos(a) * R * 0.9, cy + Math.sin(a) * R * 0.9);
-    g.strokeStyle = onUpRoll(p) ? '#ffd777' : '#f3e5c3'; g.lineWidth = 3.5; g.stroke();
-    g.fillStyle = '#f3e5c3'; g.font = 'bold 11px Georgia'; g.textAlign = 'center';
-    g.fillText('UP-ROLL', cx - R * 0.55, cy - R * 0.72);
-    g.fillText('DOWN-ROLL', cx + R * 0.58, cy - R * 0.45);
-    if (onUpRoll(p)) this.el.sceneRollState.textContent = 'ON THE UP-ROLL — FIRE NOW!';
+    g.lineTo(cx + Math.cos(a) * (R - 6), cy + Math.sin(a) * (R - 6));
+    g.strokeStyle = onUpRoll(p) ? '#ffd777' : '#f3e5c3'; g.lineWidth = 2.5; g.stroke();
+    g.beginPath(); g.arc(cx, cy, 2.6, 0, 7); g.fillStyle = '#d9a441'; g.fill();
+    if (onUpRoll(p)) this.el.sceneRollState.textContent = 'ON THE UP-ROLL — FIRE!';
     else {
       const vel = 0.55 + game.wind.kn * 0.028 + (game.stormFrac || 0) * 0.5;
       const cur = ((p.rollPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
       const delta = (5.07 - cur + Math.PI * 2) % (Math.PI * 2);
-      this.el.sceneRollState.textContent = `${Math.cos(p.rollPhase) > 0 ? 'UP-ROLL COMING' : 'DOWN-ROLL'}, ${(delta / vel).toFixed(1)} S`;
+      this.el.sceneRollState.textContent = `${Math.cos(p.rollPhase) > 0 ? 'UP-ROLL' : 'DOWN-ROLL'}, ${(delta / vel).toFixed(1)} S`;
     }
   }
 
@@ -255,8 +276,29 @@ export class HUD {
     this.el.boardOursFill.style.width = `${clamp(b.ours / b.oursStart * 100, 0, 100)}%`;
     this.el.boardTheirs.textContent = `${b.theirs} OF ${b.theirsStart}`;
     this.el.boardTheirsFill.style.width = `${clamp(b.theirs / Math.max(1, b.theirsStart) * 100, 0, 100)}%`;
+    // The raking that opened the fight gets its own gold line under
+    // our bar, the way the reference prints it — not buried in the log.
+    if (this.el.boardGrape) {
+      this.el.boardGrape.textContent = b.grape && b.grape.fired
+        ? `${b.grape.shot} BEFORE THE GRAPPLES: ${b.grape.hits} HITS, ${b.grape.down} OF HERS DOWN`
+        : 'NO RAKING BEFORE THE GRAPPLES — THE BEARING GUNS STOOD EMPTY';
+    }
     this.el.boardRound.textContent = `ROUND ${b.round} OF 3 — GIVE THE ORDER [1] [2] [3]`;
-    this.el.boardLog.innerHTML = b.log.map((l) => `<div>${l}</div>`).join('');
+    // The log: the grape line already rides above (it is log[0]);
+    // rounds we carried are set green, rounds that threw us back red.
+    this.el.boardLog.innerHTML = b.log.slice(1).map((l) => {
+      const cls = l.includes('CARRIED') || l.includes('COLOURS COME DOWN') ? 'won'
+        : l.includes('THROWN BACK') || l.includes('BEATEN BACK') ? 'lost' : '';
+      return `<div class="${cls}">${l}</div>`;
+    }).join('');
+    // The order her captain is likeliest to answer — she reads your
+    // last order and plays its counter, so the order that beats THAT
+    // counter wears the gold.
+    const rec = b.lastPlayerMove >= 0 ? (b.lastPlayerMove + 2) % 3 : -1;
+    for (let i = 0; i < 3; i++) {
+      const btn = $(`board-btn-${i}`);
+      if (btn) btn.classList.toggle('rec', i === rec);
+    }
   }
 
   // The prize screen: her manifest, the four powers' standings, the
@@ -264,14 +306,21 @@ export class HUD {
   // four dispositions, each of them real.
   fillPrize(game) {
     const z = game.prize, e = z.enemy, c = game.counters;
-    this.el.prizeTitle.textContent = `PRIZE — THE ${e.name.toUpperCase()}, ${e.def.name.toUpperCase()}`;
+    // Poster grammar: the shout in gold display type, her name and
+    // class as the standfirst under it.
+    this.el.prizeTitle.textContent = 'PRIZE — SHE STRUCK HER COLOURS';
+    if (this.el.prizeSubtitle) this.el.prizeSubtitle.textContent = `THE ${e.name.toUpperCase()}, ${e.def.name.toUpperCase()}`;
+    const chipFor = (name) => {
+      const gi = GOODS.findIndex((g) => g.name === name);
+      return GOOD_CHIPS[((gi % GOOD_CHIPS.length) + GOOD_CHIPS.length) % GOOD_CHIPS.length];
+    };
     const rows = z.goodsList.length
-      ? z.goodsList.map((r) => `<div class="prow"><span>${r.name.toUpperCase()}</span><span>${r.tons} TONS</span><b>${r.value}</b></div>`).join('')
-      : '<div class="prow"><span>NO CARGO ABOARD</span><span>—</span><b>0</b></div>';
+      ? z.goodsList.map((r) => `<div class="prow"><span class="chip" style="background:${chipFor(r.name)}"></span><span>${r.name.toUpperCase()}</span><span>${r.tons} TONS</span><b>${r.value}</b></div>`).join('')
+      : '<div class="prow"><span class="chip" style="background:#8a7a55"></span><span>NO CARGO ABOARD</span><span>—</span><b>0</b></div>';
     this.el.prizeGoods.innerHTML = rows +
-      `<div class="prow"><span>COIN FROM HER STRONGBOX</span><span></span><b>${z.coin}</b></div>` +
-      `<div class="prow total"><span>TOTAL WORTH</span><span></span><b>${z.worth} DOUBLOONS</b></div>` +
-      (z.commission ? `<div class="prow gold"><span>COMMISSION DONE — THE LETTER'S MARK, TAKEN</span><span></span><b>+${z.commission.reward}</b></div>` : '');
+      `<div class="prow"><span class="chip" style="background:#d9a441"></span><span>COIN FROM HER STRONGBOX</span><span></span><b>${z.coin}</b></div>` +
+      `<div class="prow total"><span class="chip" style="background:#1d3557"></span><span>TOTAL WORTH</span><span></span><b>${z.worth} DOUBLOONS</b></div>` +
+      (z.commission ? `<div class="commission-banner"><span>COMMISSION DONE — THE LETTER'S MARK, TAKEN</span><b>+${z.commission.reward}</b></div>` : '');
     this.el.prizeFactions.innerHTML = FACTIONS.map((f) => {
       const v = game.factions[f.key];
       return `<div class="facrow"><span class="facname">${f.name}</span>` +
@@ -288,11 +337,12 @@ export class HUD {
     const score = scoreOf(game), rank = rankOf(score);
     const next = RANKS[rank + 1];
     this.el.prizeNotoriety.innerHTML = `<div class="ptitle">NOTORIETY <span>${score} POINTS</span></div>` +
-      RANKS.map((r, i) => `<div class="rankrow ${i === rank ? 'now' : ''}"><span>${r.name.toUpperCase()}</span><span>${r.at}</span></div>`).join('') +
-      (next ? `<div class="tiny">NEXT, ${next.at - score} TO GO — ${next.name.toUpperCase()}</div>` : '<div class="tiny">THE LAST RUNG — THE REACH KNOWS YOUR NAME</div>');
-    this.el.prizeVoyage.textContent = game.log.length
-      ? game.log[game.log.length - 1]
-      : 'The voyage is young; the Reach has not heard of you yet.';
+      RANKS.map((r, i) => `<div class="rankrow ${i === rank ? 'now' : ''}"><span>${r.name.toUpperCase()}</span>` +
+        (next && i === rank + 1 ? `<span class="nextgo">NEXT, ${r.at - score} TO GO</span>` : '<span></span>') +
+        `<span>${r.at}</span></div>`).join('') +
+      (next ? '' : '<div class="tiny">THE LAST RUNG — THE REACH KNOWS YOUR NAME</div>');
+    // The voyage strip along the foot of the poster.
+    this.el.prizeVoyage.textContent = `VOYAGE: DAY ${game.day} • ${c.prizesTaken + 1} PRIZE${c.prizesTaken ? 'S' : ''} • ${game.inked.size} SQUARES INKED`;
   }
 
   // The great chart: all ten seas on one sheet — ports and their
@@ -305,24 +355,34 @@ export class HUD {
     const sx = W / WORLD.width, sz = H / WORLD.depth;
     const px = (x) => x * sx, py = (z) => (z + WORLD.depth / 2) * sz;
     g.fillStyle = '#e9dcbc'; g.fillRect(0, 0, W, H);
-    g.fillStyle = '#7fb2b5';
+    // The ink, drawn fine: each inked square a small inset wash with
+    // the graticule still showing through it, so the chart reads as a
+    // chart being inked — not a wall of blue blocks.
+    const cellW = W / CHART_COLS, cellH = H / CHART_ROWS;
+    g.fillStyle = 'rgba(94,156,166,0.62)';
     for (const key of game.inked) {
       const [cx, cz] = key.split(',').map(Number);
-      g.fillRect(cx * (W / CHART_COLS), cz * (H / CHART_ROWS), W / CHART_COLS + 1, H / CHART_ROWS + 1);
+      g.fillRect(cx * cellW + cellW * 0.22, cz * cellH + cellH * 0.22, cellW * 0.56, cellH * 0.56);
     }
-    g.strokeStyle = 'rgba(90,70,40,0.45)';
+    g.strokeStyle = 'rgba(90,70,40,0.16)';
+    for (let i = 1; i < CHART_COLS; i++) { g.beginPath(); g.moveTo(i * cellW, 0); g.lineTo(i * cellW, H); g.stroke(); }
+    for (let i = 1; i < CHART_ROWS; i++) { g.beginPath(); g.moveTo(0, i * cellH); g.lineTo(W, i * cellH); g.stroke(); }
+    g.strokeStyle = 'rgba(90,70,40,0.5)';
     for (let i = 1; i < SEAS.length; i++) { g.beginPath(); g.moveTo(i * WORLD.seaWidth * sx, 0); g.lineTo(i * WORLD.seaWidth * sx, H); g.stroke(); }
-    g.fillStyle = '#5d4126'; g.font = 'bold 10px Georgia'; g.textAlign = 'left';
+    // Each sea's name big ON its own water, in the display face,
+    // wrapped to its column and centred — the way the reference
+    // chart names its seas across the sheet.
+    g.fillStyle = 'rgba(29,53,87,0.8)'; g.font = '15px Anton, "Arial Narrow", sans-serif'; g.textAlign = 'center';
     SEAS.forEach((s, i) => {
-      // Each sea's name wrapped into its own column, two lines deep.
-      const words = s.name.split(' ');
+      const words = s.name.replace(/^THE /, '').split(' ');
       const lines = [''];
       for (const w of words) {
-        if ((lines[lines.length - 1] + ' ' + w).trim().length > 12 && lines[lines.length - 1]) lines.push(w);
+        if ((lines[lines.length - 1] + ' ' + w).trim().length > 9 && lines[lines.length - 1]) lines.push(w);
         else lines[lines.length - 1] = (lines[lines.length - 1] + ' ' + w).trim();
       }
-      lines.slice(0, 2).forEach((ln, li) => g.fillText(ln, i * WORLD.seaWidth * sx + 5, 13 + li * 11));
+      lines.slice(0, 3).forEach((ln, li) => g.fillText(ln, (i + 0.5) * WORLD.seaWidth * sx, 22 + li * 16));
     });
+    g.textAlign = 'left';
     // Isles as specks, ports as squares with their names.
     for (let ii = 0; ii < ISLES.length; ii++) {
       const isle = ISLES[ii];
@@ -348,23 +408,41 @@ export class HUD {
       g.fillText(`${s.windKn} KN`, px(cxp) + dx + 5, py(czp) + dz);
     });
     g.lineWidth = 1;
-    // WANTED: the captains still at large, pinned where last reported.
+    // WANTED: the captains still at large, pinned where last
+    // reported — a portrait medallion with her initials and a bounty
+    // tag under it, the way a handbill is nailed to the chart.
     g.font = 'bold 10.5px Georgia';
     for (const w of wantedCaptains(game)) {
-      g.strokeStyle = '#b03024'; g.lineWidth = 2;
-      g.beginPath(); g.arc(px(w.x), py(w.z), 7, 0, 7); g.stroke();
-      g.fillStyle = '#b03024';
-      g.fillText(`WANTED ${w.cap.name.split(' ').slice(-1)[0].toUpperCase()} ${w.bounty}`, px(w.x) + 10, py(w.z) + 3);
+      const x = px(w.x), y = py(w.z);
+      g.beginPath(); g.arc(x, y, 9, 0, 7); g.fillStyle = '#b3392e'; g.fill();
+      g.strokeStyle = '#f6ecd2'; g.lineWidth = 1.6; g.stroke();
+      const initials = w.cap.name.split(' ').map((s2) => s2[0]).slice(0, 2).join('');
+      g.fillStyle = '#f6ecd2'; g.font = 'bold 8.5px Georgia'; g.textAlign = 'center';
+      g.fillText(initials, x, y + 3);
+      g.font = 'bold 9.5px Georgia';
+      const tag = `${w.bounty}`;
+      const tw = g.measureText(tag).width + 8;
+      g.fillStyle = '#1d3557'; g.fillRect(x - tw / 2, y + 11, tw, 12);
+      g.fillStyle = '#ffd777'; g.fillText(tag, x, y + 20.5);
+      g.fillStyle = '#b3392e'; g.font = 'bold 9.5px Georgia';
+      g.fillText(`WANTED ${w.cap.name.split(' ').slice(-1)[0].toUpperCase()}`, x, y - 14);
+      g.textAlign = 'left'; g.font = 'bold 10.5px Georgia';
     }
     g.lineWidth = 1;
-    // The letter's mark, with her bearing from where you lie.
+    // The letter's mark, with her bearing from where you lie — the
+    // label boxed in red, the way the reference boxes its quarry.
     const lt = letterTarget(game);
     if (lt) {
       g.strokeStyle = '#a87b12'; g.lineWidth = 2.4;
       const x = px(lt.x), y = py(lt.z);
       g.beginPath(); g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y + 7); g.moveTo(x + 7, y - 7); g.lineTo(x - 7, y + 7); g.stroke();
-      g.fillStyle = '#a87b12'; g.font = 'bold 11px Georgia';
-      g.fillText(`"${lt.shipName.toUpperCase()}" — BEARING ${String(lt.bearingDeg).padStart(3, '0')}`, x + 11, y + 4);
+      const label = `"${lt.shipName.toUpperCase()}" — BEARING ${String(lt.bearingDeg).padStart(3, '0')}`;
+      g.font = 'bold 11px Georgia';
+      const lw = g.measureText(label).width + 10;
+      g.fillStyle = 'rgba(246,236,210,0.92)'; g.fillRect(x + 9, y - 9, lw, 17);
+      g.strokeStyle = '#b3392e'; g.lineWidth = 2; g.strokeRect(x + 9, y - 9, lw, 17);
+      g.fillStyle = '#b3392e';
+      g.fillText(label, x + 14, y + 4);
       g.lineWidth = 1;
     }
     // The treasure fix, once the bearings cross.
@@ -389,21 +467,26 @@ export class HUD {
     g.fillStyle = '#14213d';
     g.beginPath(); g.moveTo(0, -8); g.lineTo(4.8, 6); g.lineTo(-4.8, 6); g.closePath(); g.fill();
     g.restore();
-    // The side panel: the sea you are in, read close.
-    const seaI = seaIndexAt(p.x), sea = SEAS[seaI];
-    const trade = seaTrade(seaI);
-    const made = PORTS.filter((pt, pi2) => Math.floor(pi2 / 3) === seaI && game.portsMadeSet.has(pi2)).length;
+    // The side panel: ALL TEN SEAS read at once, the way the
+    // reference lists its six — name, ports made, what she sells and
+    // buys, and her character in red caps — the sea you are in lit.
+    const seaI = seaIndexAt(p.x);
     this.el.chartSide.innerHTML =
-      `<div class="ptitle">${sea.name} <span>SEA ${seaI + 1} OF ${SEAS.length}</span></div>` +
-      `<div class="chartchar">${sea.trait.name}</div><div class="tiny">${sea.trait.desc}</div>` +
-      `<div class="crow">PORTS MADE ${made} OF 3 IN THIS SEA</div>` +
-      `<div class="crow">SELLS CHEAP: ${trade.sells.join(', ')}</div>` +
-      `<div class="crow">BUYS DEAR: ${trade.buys.join(', ')}</div>` +
-      `<div class="crow">WIND ${compassPoint(sea.windDir)} ${sea.windKn} KN</div>` +
+      `<div class="ptitle">THE TEN SEAS <span>YOU ARE IN ${SEAS[seaI].name}</span></div>` +
+      SEAS.map((s, i) => {
+        const tr = seaTrade(i);
+        const made = PORTS.filter((pt, pi2) => Math.floor(pi2 / 3) === i && game.portsMadeSet.has(pi2)).length;
+        return `<div class="searow ${i === seaI ? 'now' : ''}"><b>${s.name}</b><span class="trait">${s.trait.name}</span><br>` +
+          `<span class="trade">PORTS MADE ${made} OF 3 • SELLS ${tr.sells.join(', ')} • BUYS ${tr.buys.join(', ')}</span></div>`;
+      }).join('') +
       wantedCaptains(game).map((w) => `<div class="crow wanted">WANTED: ${w.cap.name.toUpperCase()} — ${w.bounty} DOUBLOONS, LAST REPORTED IN ${SEAS[w.sea].name}</div>`).join('') +
       (lt ? `<div class="crow wanted">LETTER'S MARK: "${lt.shipName.toUpperCase()}" — BEARING ${String(lt.bearingDeg).padStart(3, '0')}</div>` : '') +
-      `<div class="crow">CHART INKED ${game.inked.size} OF ${CHART_COLS * CHART_ROWS} SQUARES</div>` +
-      `<div class="tiny">14 SHIP CLASSES • 10 SEAS • 30 PORTS • 150 ISLES • 84 COMMISSIONS • 7 SHOTS • 14 CAPTAINS • 7 SEA LORDS • 12 TREASURE CHARTS</div>`;
+      `<div class="crow">CHART INKED ${game.inked.size} OF ${CHART_COLS * CHART_ROWS} SQUARES</div>`;
+    // The manifest strip along the foot: our whole manifest, counted.
+    if (this.el.chartFoot) {
+      this.el.chartFoot.textContent =
+        `14 SHIP CLASSES · 10 SEAS · 30 PORTS · 150 ISLES · 84 COMMISSIONS · 7 SHOT TYPES · 14 CAPTAINS · 7 SEA LORDS · 12 TREASURE CHARTS · 20 FEATS · ${game.inked.size} OF ${CHART_COLS * CHART_ROWS} SQUARES INKED`;
+    }
     this.el.bigChart.style.display = 'block';
   }
 
@@ -413,11 +496,12 @@ export class HUD {
     g.fillStyle = '#e9dcbc'; g.fillRect(0, 0, W, H);
     const sx = W / WORLD.width, sz = H / WORLD.depth;
     const px = (x) => x * sx, py = (z) => (z + WORLD.depth / 2) * sz;
-    // Inked water.
-    g.fillStyle = '#7fb2b5';
+    // Inked water — the same fine inset wash as the great chart.
+    g.fillStyle = 'rgba(94,156,166,0.62)';
     for (const key of game.inked) {
       const [cx, cz] = key.split(',').map(Number);
-      g.fillRect(cx * (W / CHART_COLS), cz * (H / CHART_ROWS), W / CHART_COLS + 1, H / CHART_ROWS + 1);
+      const cw = W / CHART_COLS, ch = H / CHART_ROWS;
+      g.fillRect(cx * cw + cw * 0.22, cz * ch + ch * 0.22, cw * 0.56, ch * 0.56);
     }
     // Sea seams and ports.
     g.strokeStyle = 'rgba(90,70,40,0.4)';
