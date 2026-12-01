@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>GILTWAKE — a privateer's ledger in ten seas, in true 3D</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #0d2733; height: 100%;
+    font-family: Georgia, 'Times New Roman', serif; color: #14213d; }
+  #sea { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .paper { background: linear-gradient(180deg, #f6ecd2, #ecdcae); border: 2px solid #5d4126;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.45), inset 0 0 0 1px #fff8; }
+  .navy { background: rgba(13, 32, 48, 0.88); color: #f3e5c3; border: 2px solid #0a1a28;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+
+  #top-strip { position: fixed; top: 8px; left: 50%; transform: translateX(-50%);
+    padding: 5px 18px; font-weight: bold; font-size: 15px; letter-spacing: 0.06em; white-space: nowrap; z-index: 5; }
+  #top-strip .danger { color: #a8232a; }
+  #letter-banner { position: fixed; top: 44px; left: 50%; transform: translateX(-50%);
+    padding: 4px 14px; font-size: 13.5px; letter-spacing: 0.04em; white-space: nowrap; z-index: 5; }
+  #sighting-line { position: fixed; top: 74px; left: 50%; transform: translateX(-50%);
+    padding: 3px 12px; font-size: 12px; font-weight: bold; color: #ffd777; z-index: 6;
+    background: rgba(90, 20, 20, 0.85); border: 1.5px solid #3d0d0d; white-space: nowrap; }
+
+  #event-banner { position: fixed; top: 17%; left: 50%; transform: translateX(-50%);
+    text-align: center; z-index: 6; opacity: 0; pointer-events: none; }
+  #banner-big { font-size: 64px; font-weight: 900; letter-spacing: 0.04em; color: #f6ecd2;
+    -webkit-text-stroke: 2px #14213d; text-shadow: 0 3px 0 #14213d, 0 6px 18px rgba(0,0,0,0.6); }
+  #banner-sub { display: inline-block; margin-top: 2px; padding: 3px 14px; font-size: 17px; font-weight: bold;
+    color: #ffd777; background: rgba(13,32,48,0.9); border: 1.5px solid #d9a441; letter-spacing: 0.05em; }
+  #note-line { position: fixed; top: 31%; left: 50%; transform: translateX(-50%); z-index: 6;
+    font-size: 15.5px; font-weight: bold; color: #f3e5c3; text-shadow: 0 1px 3px #000, 0 0 12px rgba(0,0,0,0.7);
+    opacity: 0; pointer-events: none; white-space: nowrap; }
+
+  #chart-panel { position: fixed; top: 8px; left: 8px; width: 232px; padding: 7px 8px 6px; z-index: 5; }
+  #sea-name { font-size: 15.5px; font-weight: 900; letter-spacing: 0.03em; }
+  #sea-meta { font-size: 11px; margin: 2px 0 5px; color: #5d4126; font-weight: bold; }
+  #chart-canvas { width: 216px; height: 118px; border: 1.5px solid #5d4126; display: block; }
+
+  #wind-panel { position: fixed; top: 8px; right: 8px; width: 196px; padding: 7px 9px; z-index: 5; text-align: center; }
+  #compass-canvas { width: 104px; height: 104px; }
+  #wind-text { font-weight: 900; font-size: 15px; margin-top: 2px; }
+  #pos-text { font-weight: bold; font-size: 14.5px; color: #a8232a; }
+  #glass-text, #range-text { font-size: 12.5px; font-weight: bold; color: #223140; }
+  #range-text { color: #a8232a; font-size: 14px; }
+  #roll-wrap { position: relative; height: 9px; background: linear-gradient(90deg, #7a4a16, #3f7a3a 42%, #3f7a3a 58%, #7a4a16);
+    border: 1.5px solid #5d4126; margin-top: 5px; }
+  #roll-fill { position: absolute; top: -3px; width: 4px; height: 13px; background: #14213d; }
+  #roll-state { font-size: 11.5px; font-weight: bold; }
+  #roll-state.hot { color: #a8232a; }
+
+  #bottom-bar { position: fixed; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 8px; z-index: 5; align-items: stretch; }
+  #crew-panel { flex: 0 0 468px; padding: 6px 10px; }
+  #class-line { font-weight: 900; font-size: 13.5px; border-bottom: 1.5px solid #5d4126; padding-bottom: 3px; margin-bottom: 4px; }
+  #crew-cols { display: flex; gap: 14px; }
+  #stations { flex: 1.25; } #cargo { flex: 1; border-left: 1.5px solid #5d4126; padding-left: 12px; }
+  .ptitle { font-weight: 900; font-size: 13px; display: flex; justify-content: space-between; }
+  .srow { display: flex; gap: 6px; font-size: 12px; align-items: baseline; margin-top: 2px; }
+  .srow b { font-size: 13px; min-width: 20px; text-align: right; }
+  .pips { color: #2c5d8a; font-size: 9px; letter-spacing: -1px; }
+  .ssub { color: #5d4126; font-size: 10.5px; font-weight: bold; }
+  .tiny { font-size: 10.5px; color: #5d4126; margin-top: 3px; font-weight: bold; }
+  .bar { height: 9px; border: 1px solid #5d4126; margin: 3px 0;
+    background: repeating-linear-gradient(90deg, rgba(20,33,61,0) 0 12px, rgba(20,33,61,0.4) 12px 13px), #d8c491; }
+  .bar i { display: block; height: 100%;
+    background: repeating-linear-gradient(90deg, rgba(0,0,0,0) 0 12px, rgba(0,0,0,0.28) 12px 13px), linear-gradient(90deg, #2c5d8a, #7fb2b5); }
+
+  #counters { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; align-content: center; }
+  .counter { padding: 4px 8px; font-size: 12px; font-weight: bold; line-height: 1.25;
+    background: linear-gradient(180deg, #f6ecd2, #ecdcae); border: 2px solid #5d4126;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
+  .counter b { font-size: 17px; } .counter b.got { color: #a8232a; }
+
+  #guns-panel { flex: 0 0 252px; padding: 6px 10px; }
+  .shotline { font-weight: 900; font-size: 12.5px; color: #a8232a; }
+  .side { margin-top: 3px; padding: 2px 7px; font-weight: 900; font-size: 12.5px; background: #8a2f27; color: #f6ecd2; }
+  .side.ready { background: #2e6b34; }
+  .brow { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: bold; margin-top: 2px; }
+  .brow span { width: 38px; } .brow .bar { flex: 1; margin: 0; } .brow b { min-width: 24px; text-align: right; }
+
+  #prompt-line { position: fixed; bottom: 148px; left: 50%; transform: translateX(-50%); z-index: 5;
+    font-size: 14.5px; font-weight: bold; color: #ffd777; text-shadow: 0 1px 3px #000, 0 0 10px rgba(0,0,0,0.8); white-space: nowrap; }
+
+  #board-panel { position: fixed; bottom: 178px; left: 50%; transform: translateX(-50%); width: 460px;
+    padding: 7px 12px; z-index: 6; text-align: center; }
+  #board-text { font-weight: 900; font-size: 14px; margin-bottom: 4px; }
+  .board-track { height: 12px; background: #d8c491; border: 1.5px solid #5d4126; }
+  #board-fill { height: 100%; background: linear-gradient(90deg, #a8232a, #d9a441); width: 0%; }
+
+  #port-panel { position: fixed; top: 96px; right: 10px; width: 800px; max-height: calc(100% - 270px);
+    overflow-y: auto; padding: 10px 14px; z-index: 8; }
+  .port-head { font-size: 19px; font-weight: 900; } .port-head span { font-size: 12.5px; font-weight: normal; color: #5d4126; }
+  .port-cols { display: flex; gap: 16px; margin-top: 6px; }
+  .port-col { flex: 1; } .port-col h4 { margin: 6px 0 4px; font-size: 12.5px; border-bottom: 1.5px solid #5d4126; }
+  .prow { display: flex; gap: 6px; align-items: center; font-size: 12px; margin-top: 3px; }
+  .prow span:first-child { flex: 1; }
+  .prow button, .leave { font-family: inherit; font-weight: bold; font-size: 11px; padding: 2px 8px;
+    background: #14213d; color: #f3e5c3; border: 1px solid #d9a441; cursor: pointer; }
+  .prow button:hover, .leave:hover { background: #a8232a; }
+  .pdesc { font-size: 10.5px; color: #5d4126; margin-left: 2px; }
+  .leave { width: 100%; margin-top: 10px; padding: 6px; font-size: 13px; }
+
+  #results-panel { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 620px;
+    padding: 18px 24px; z-index: 9; text-align: center; }
+  #results-panel h2 { margin: 0 0 4px; font-size: 26px; letter-spacing: 0.03em; }
+  .over-reason { margin: 0 0 10px; font-style: italic; color: #5d4126; font-size: 13.5px; }
+  .res-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 8px; }
+  .res-grid div { border: 1.5px solid #5d4126; padding: 4px 2px; background: #fff6; }
+  .res-grid b { display: block; font-size: 16px; } .res-grid span { font-size: 9.5px; font-weight: bold; color: #5d4126; }
+  #gold-chart { border: 1.5px solid #5d4126; }
+  .res-feats { font-size: 12px; font-weight: bold; margin-top: 7px; }
+  .res-log { font-size: 12px; text-align: left; margin: 7px auto 0; max-width: 540px; color: #223140; }
+  .res-again { margin-top: 10px; font-weight: 900; font-size: 15px; color: #a8232a; }
+
+  #title { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 38%, rgba(20,50,70,0.25), rgba(6,18,28,0.88)); }
+  .title-card { text-align: center; padding: 30px 46px; max-width: 700px; }
+  .title-card h1 { margin: 0; font-size: 74px; letter-spacing: 0.08em; color: #14213d; }
+  .title-card h1 span { color: #a8232a; }
+  .title-sub { font-size: 16.5px; font-style: italic; color: #5d4126; margin: 4px 0 10px; }
+  .title-systems { font-size: 12.5px; font-weight: bold; letter-spacing: 0.04em; line-height: 1.7; }
+  .title-controls { font-size: 12.5px; color: #37474f; margin-top: 10px; line-height: 1.65; }
+  #sail-btn { margin-top: 14px; font-family: inherit; font-size: 19px; font-weight: 900; letter-spacing: 0.06em;
+    padding: 9px 34px; background: #a8232a; color: #f6ecd2; border: 2px solid #5d1414; cursor: pointer; }
+  #sail-btn:hover { background: #c22e35; }
+
+  /* Poster lettering for the loud lines: chunky condensed display type. */
+  #banner-big, #banner-sub, #top-strip, #sea-name, #letter-banner, .counter,
+  .port-head, .port-col h4, .title-card h1, .res-grid b, #board-text, .side,
+  .shotline, .ptitle, #class-line, #wind-text, #sail-btn, .res-again {
+    font-family: 'Noto Sans SemiCondensed', 'Noto Sans Condensed', 'Arial Narrow', 'Liberation Sans Narrow', sans-serif;
+  }
+  #banner-big { font-size: 76px; }
+  .counter b { font-size: 20px; }
+  .res-grid b { font-size: 19px; }
+  #banner-sub { background: linear-gradient(180deg, #8e2318, #6d150d); }
+</style>
+</head>
+<body>
+<canvas id="sea"></canvas>
+
+<div id="top-strip" class="paper"></div>
+<div id="letter-banner" class="navy" style="display:none"></div>
+<div id="sighting-line" style="display:none"></div>
+<div id="event-banner"><div id="banner-big"></div><span id="banner-sub"></span></div>
+<div id="note-line"></div>
+
+<div id="chart-panel" class="paper">
+  <div id="sea-name">THE LAMBENT SHALLOWS</div>
+  <div id="sea-meta"></div>
+  <canvas id="chart-canvas" width="216" height="118"></canvas>
+</div>
+
+<div id="wind-panel" class="paper">
+  <canvas id="compass-canvas" width="104" height="104"></canvas>
+  <div id="wind-text"></div>
+  <div id="pos-text"></div>
+  <div id="glass-text"></div>
+  <div id="range-text"></div>
+  <div id="roll-wrap"><div id="roll-fill"></div></div>
+  <div id="roll-state"></div>
+</div>
+
+<div id="prompt-line"></div>
+
+<div id="board-panel" class="paper" style="display:none">
+  <div id="board-text"></div>
+  <div class="board-track"><div id="board-fill"></div></div>
+</div>
+
+<div id="bottom-bar">
+  <div id="crew-panel" class="paper">
+    <div id="class-line"></div>
+    <div id="crew-cols">
+      <div id="stations"></div>
+      <div id="cargo"></div>
+    </div>
+  </div>
+  <div id="counters"></div>
+  <div id="guns-panel" class="paper"></div>
+</div>
+
+<div id="port-panel" class="paper" style="display:none"></div>
+<div id="results-panel" class="paper" style="display:none"></div>
+
+<div id="title">
+  <div class="title-card paper">
+    <h1>GILT<span>WAKE</span></h1>
+    <div class="title-sub">A privateer's ledger across ten seas — sailed in true 3D, against the monsoon clock.</div>
+    <div class="title-systems">
+      14 SHIP CLASSES • 7 SHOT TYPES • 10 SEAS • 30 PORTS • 150 NAMED ISLES • 15 GOODS • 84 LETTERS OF MARQUE<br>
+      14 NAMED CAPTAINS • 7 SEA LORDS, EACH UNDER HIS OWN SKY • TREASURE BY CROSSED BEARINGS<br>
+      12 TREASURE CHARTS • 20 REFITS • 6 OFFICERS • 20 FEATS • 8 RANKS
+    </div>
+    <div class="title-controls">
+      W/S canvas • A/D helm • mouse drags the camera, wheel zooms • SPACE broadside • G shot<br>
+      1/2/3 crew stations (Shift takes a hand off) • F sail plan • E make port • B board<br>
+      T take a bearing at a charted isle • X dig where the bearings cross • L let go
+    </div>
+    <button id="sail-btn">PUT TO SEA</button>
+  </div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script type="module" src="src/main.mjs"></script>
+</body>
+</html>
