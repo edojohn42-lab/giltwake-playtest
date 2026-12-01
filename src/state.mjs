@@ -66,7 +66,11 @@ export function createGame(seed) {
       captainsTaken: 0, lordsBeaten: 0, treasuresDug: 0, featsSealed: 0,
       portsMade: 0, lettersDone: 0, sinks: 0, boardsWon: 0, freed: 0,
       broadsides: 0, hits: 0, shotsFired: 0, stormTime: 0, fixes: 0,
+      longestHit: 0, prizesTaken: 0,
     },
+    // Standings with the four powers of the Reach, −100..100.
+    factions: { factors: 5, company: 0, anchorages: 25, admiralty: -15 },
+    prize: null,
     feats: new Set(),
     inked: new Set(),
     chartedIsles: new Set(),
@@ -115,14 +119,15 @@ export function issueLetter(game) {
   game.events.push({ kind: 'letter', letter: game.letter });
 }
 
-// Spawn a sail on the horizon, 1400–2100 yards off, inside the sea.
+// Spawn a sail on the horizon, 1400–2100 yards off, inside the sea —
+// closer in the Widow's Deep, where the fog banks hide them late.
 export function spawnAmbient(game) {
   const p = game.player;
   const sea = seaIndexAt(p.x);
   const roll = game.rng();
   let ship = null;
   const ang = game.rng() * Math.PI * 2;
-  const dist = 1400 + game.rng() * 700;
+  const dist = sea === 4 ? 850 + game.rng() * 450 : 1400 + game.rng() * 700;
   const x = clamp(p.x + Math.sin(ang) * dist, sea * WORLD.seaWidth + 120, (sea + 1) * WORLD.seaWidth - 120);
   const z = clamp(p.z + Math.cos(ang) * dist, -WORLD.depth / 2 + 120, WORLD.depth / 2 - 120);
   const heading = Math.atan2(p.x - x, p.z - z);

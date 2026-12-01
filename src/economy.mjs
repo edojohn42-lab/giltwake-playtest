@@ -5,7 +5,7 @@
 // found the surveyor's way — by compass bearings crossed from two
 // charted isles — and the twenty feats sealed as the run earns them.
 
-import { PORTS, GOODS, REFITS, OFFICERS, FEATS, ISLES, priceAt, clamp } from './world.mjs';
+import { WORLD, PORTS, GOODS, REFITS, OFFICERS, FEATS, ISLES, CAPTAINS, priceAt, priceFactor, bearingOf, clamp } from './world.mjs';
 import { holdCapacity } from './sailing.mjs';
 import { issueLetter, logLine } from './state.mjs';
 
@@ -255,8 +255,55 @@ export function letGo(game, enemy) {
   enemy.struck = false;
   enemy.aiState = 'flee';
   game.counters.freed += 1;
+  shiftFaction(game, 'factors', 4);   // mercy is good business
+  shiftFaction(game, 'admiralty', 3); // and the law notices it too
   game.events.push({ kind: 'note', text: `${enemy.name.toUpperCase()} LET GO — MERCY ${game.counters.freed} OF 3 FOR THE FEAT` });
   return true;
+}
+
+// --- the four powers -----------------------------------------------------
+// Standings move when the Reach's powers hear of your work: sinkings,
+// takings, letters fulfilled, prizes disposed of.
+export function shiftFaction(game, key, amt) {
+  game.factions[key] = clamp(game.factions[key] + amt, -100, 100);
+}
+
+// --- the chart's intelligence ---------------------------------------------
+// The next captains still at large, with the bounties on their heads
+// and the waters they were last reported working (deterministic pins).
+export function wantedCaptains(game, n = 3) {
+  const out = [];
+  CAPTAINS.forEach((c, i) => {
+    if (game.captainsDown.has(i) || out.length >= n) return;
+    const sea = i % 10;
+    out.push({
+      idx: i, cap: c, bounty: 500 + i * 160, sea,
+      x: sea * WORLD.seaWidth + 180 + ((i * 397) % 600),
+      z: -1000 + ((i * 613) % 2000),
+    });
+  });
+  return out;
+}
+
+// The letter's mark, as the chart reports her: a named ship and the
+// bearing of her hunting ground from where you lie.
+export function letterTarget(game) {
+  if (!game.letter || game.letter.done) return null;
+  const L = game.letter;
+  const x = L.sea * WORLD.seaWidth + 480;
+  const z = ((L.n * 331) % 1600) - 800;
+  const deg = Math.round(((bearingOf(game.player.x, game.player.z, x, z) * 180 / Math.PI) + 360) % 360);
+  return { shipName: L.shipName, sea: L.sea, x, z, bearingDeg: deg, reward: L.reward };
+}
+
+// What a sea sells cheap and buys dear, read off its first port's
+// factors' prices — the chart panel's trade line.
+export function seaTrade(seaIdx) {
+  const portIdx = seaIdx * 3;
+  const fac = GOODS.map((g, gi) => ({ name: g.name, f: priceFactor(portIdx, gi) }));
+  const sells = [...fac].sort((a, b) => a.f - b.f).slice(0, 2).map((e) => e.name.toUpperCase());
+  const buys = [...fac].sort((a, b) => b.f - a.f).slice(0, 2).map((e) => e.name.toUpperCase());
+  return { sells, buys };
 }
 
 export { clamp };

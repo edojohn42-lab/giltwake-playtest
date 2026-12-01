@@ -29,7 +29,7 @@
     -webkit-text-stroke: 2px #14213d; text-shadow: 0 3px 0 #14213d, 0 6px 18px rgba(0,0,0,0.6); }
   #banner-sub { display: inline-block; margin-top: 2px; padding: 3px 14px; font-size: 17px; font-weight: bold;
     color: #ffd777; background: rgba(13,32,48,0.9); border: 1.5px solid #d9a441; letter-spacing: 0.05em; }
-  #note-line { position: fixed; top: 31%; left: 50%; transform: translateX(-50%); z-index: 6;
+  #note-line { position: fixed; top: 36%; left: 50%; transform: translateX(-50%); z-index: 6;
     font-size: 15.5px; font-weight: bold; color: #f3e5c3; text-shadow: 0 1px 3px #000, 0 0 12px rgba(0,0,0,0.7);
     opacity: 0; pointer-events: none; white-space: nowrap; }
 
@@ -82,11 +82,70 @@
   #prompt-line { position: fixed; bottom: 148px; left: 50%; transform: translateX(-50%); z-index: 5;
     font-size: 14.5px; font-weight: bold; color: #ffd777; text-shadow: 0 1px 3px #000, 0 0 10px rgba(0,0,0,0.8); white-space: nowrap; }
 
-  #board-panel { position: fixed; bottom: 178px; left: 50%; transform: translateX(-50%); width: 460px;
-    padding: 7px 12px; z-index: 6; text-align: center; }
-  #board-text { font-weight: 900; font-size: 14px; margin-bottom: 4px; }
-  .board-track { height: 12px; background: #d8c491; border: 1.5px solid #5d4126; }
-  #board-fill { height: 100%; background: linear-gradient(90deg, #a8232a, #d9a441); width: 0%; }
+  #board-panel { position: fixed; top: 52%; left: 50%; transform: translateX(-50%); width: 600px;
+    padding: 14px 18px; z-index: 8; }
+  #board-title { font-size: 21px; font-weight: 900; text-align: center; margin-bottom: 6px; }
+  .board-side { font-size: 13px; font-weight: bold; margin-top: 5px; }
+  .board-side b { font-size: 16px; }
+  .board-track { height: 13px; background: #d8c491; border: 1.5px solid #5d4126; margin-top: 2px; }
+  .board-track i { display: block; height: 100%; }
+  #board-ours-fill { background: #27506e; } #board-theirs-fill { background: #a8232a; }
+  #board-round { text-align: center; font-weight: 900; font-size: 14.5px; margin: 9px 0 5px; color: #a8232a; }
+  #board-log { font-size: 12.5px; line-height: 1.45; min-height: 58px; color: #223140; }
+  .board-btns { display: flex; gap: 8px; margin-top: 8px; }
+  .board-btns button { flex: 1; font-family: inherit; font-weight: 900; font-size: 12.5px; padding: 8px 4px;
+    background: #14213d; color: #f3e5c3; border: 1.5px solid #d9a441; cursor: pointer; }
+  .board-btns button:hover { background: #a8232a; }
+  .board-btns button small { display: block; font-weight: normal; font-size: 10px; color: #d9c491; }
+
+  #scene-hud { position: fixed; top: 330px; left: 50%; transform: translateX(-50%); z-index: 5;
+    text-align: center; pointer-events: none; }
+  #scene-range { display: inline-block; font-size: 16.5px; font-weight: 900; color: #f3e5c3;
+    background: rgba(20,33,61,0.72); border: 1.5px solid #d9a441; padding: 3px 14px; }
+  #roll-dial { display: block; margin: 2px auto 0; }
+  #scene-roll-state { font-size: 13px; font-weight: 900; color: #ffd777; text-shadow: 0 1px 3px #000; }
+
+  #prize-panel { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 660px;
+    padding: 14px 18px; z-index: 8; }
+  #prize-title { font-size: 21px; font-weight: 900; text-align: center; margin-bottom: 4px; }
+  .prize-cols { display: flex; gap: 16px; }
+  .prize-col { flex: 1; }
+  #prize-goods .prow b { min-width: 52px; text-align: right; }
+  #prize-goods .prow span:nth-child(2) { min-width: 58px; text-align: right; color: #5d4126; font-size: 11px; }
+  #prize-goods .total { border-top: 1.5px solid #5d4126; font-weight: 900; padding-top: 3px; }
+  #prize-goods .gold { color: #8e6a00; font-weight: bold; }
+  .facrow { display: flex; align-items: center; gap: 7px; font-size: 11.5px; margin-top: 4px; }
+  .facname { flex: 1; font-weight: bold; }
+  .facbar { position: relative; flex: 1.2; height: 11px; background: linear-gradient(90deg, #a8232a, #d8c491 50%, #2e6b34); border: 1.5px solid #5d4126; }
+  .facbar i { position: absolute; top: -3px; width: 3.5px; height: 15px; background: #14213d; }
+  .facrow b { min-width: 64px; text-align: right; }
+  #prize-stats { display: flex; gap: 6px; margin-top: 9px; }
+  #prize-stats .stat { flex: 1; border: 1.5px solid #5d4126; background: #fff6; text-align: center; padding: 3px 1px; }
+  #prize-stats .stat b { display: block; font-size: 17px; } #prize-stats .stat span { font-size: 9px; font-weight: bold; color: #5d4126; }
+  #prize-feats { margin-top: 8px; font-size: 11px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .featlab { font-weight: 900; margin-right: 3px; }
+  .featicon { border: 1.5px solid #5d4126; padding: 2px 4px; font-weight: 900; font-size: 9.5px; color: #8a7a55; background: #fff6; }
+  .featicon.won { color: #f3e5c3; background: #a87b12; }
+  #prize-notoriety { margin-top: 9px; }
+  .rankrow { display: flex; justify-content: space-between; font-size: 11.5px; padding: 0 4px; }
+  .rankrow.now { background: #14213d; color: #ffd777; font-weight: 900; }
+  #prize-voyage { font-style: italic; font-size: 12.5px; color: #223140; margin-top: 8px; text-align: center; }
+  .prize-btns { display: flex; gap: 8px; margin-top: 10px; }
+  .prize-btns button { flex: 1; font-family: inherit; font-weight: 900; font-size: 12.5px; padding: 8px 3px;
+    background: #14213d; color: #f3e5c3; border: 1.5px solid #d9a441; cursor: pointer; }
+  .prize-btns button:hover { background: #a8232a; }
+  .prize-btns button small { display: block; font-weight: normal; font-size: 9.5px; color: #d9c491; }
+
+  #great-chart { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 1180px;
+    max-width: calc(100% - 24px); padding: 12px 16px; z-index: 8; }
+  #great-chart h3 { margin: 0 0 6px; font-size: 19px; text-align: center; }
+  .chart-cols { display: flex; gap: 14px; }
+  #big-chart { border: 1.5px solid #5d4126; }
+  #chart-side { width: 252px; font-size: 12.5px; }
+  #chart-side .crow { margin-top: 5px; }
+  #chart-side .wanted { color: #a8232a; font-weight: bold; }
+  .chartchar { font-size: 16px; font-weight: 900; color: #a8232a; margin-top: 4px; }
+  .chart-foot { text-align: center; font-size: 11.5px; color: #5d4126; margin-top: 7px; font-weight: bold; }
 
   #port-panel { position: fixed; top: 96px; right: 10px; width: 800px; max-height: calc(100% - 270px);
     overflow-y: auto; padding: 10px 14px; z-index: 8; }
@@ -164,9 +223,58 @@
 
 <div id="prompt-line"></div>
 
+<div id="scene-hud" style="display:none">
+  <div id="scene-range"></div>
+  <canvas id="roll-dial" width="170" height="96"></canvas>
+  <div id="scene-roll-state"></div>
+</div>
+
 <div id="board-panel" class="paper" style="display:none">
-  <div id="board-text"></div>
-  <div class="board-track"><div id="board-fill"></div></div>
+  <div id="board-title"></div>
+  <div class="board-side">OUR BOARDERS <b id="board-ours"></b></div>
+  <div class="board-track"><i id="board-ours-fill"></i></div>
+  <div class="board-side">HER DEFENDERS <b id="board-theirs"></b></div>
+  <div class="board-track"><i id="board-theirs-fill"></i></div>
+  <div id="board-round"></div>
+  <div id="board-log"></div>
+  <div class="board-btns">
+    <button id="board-btn-0">1 STORM THE STERNCASTLE<small>beats SEVER — a rush for her quarterdeck</small></button>
+    <button id="board-btn-1">2 HOLD THE MAIN DECK<small>beats STORM — a wall of pikes amidships</small></button>
+    <button id="board-btn-2">3 SEVER THE SHROUDS<small>beats HOLD — her rig comes down on them</small></button>
+  </div>
+</div>
+
+<div id="prize-panel" class="paper" style="display:none">
+  <div id="prize-title"></div>
+  <div class="prize-cols">
+    <div class="prize-col">
+      <div class="ptitle">PLUNDER MANIFEST</div>
+      <div id="prize-goods"></div>
+      <div id="prize-stats"></div>
+      <div id="prize-feats"></div>
+    </div>
+    <div class="prize-col">
+      <div class="ptitle">FACTION STANDINGS</div>
+      <div id="prize-factions"></div>
+      <div id="prize-notoriety"></div>
+    </div>
+  </div>
+  <div id="prize-voyage"></div>
+  <div class="prize-btns">
+    <button id="prize-btn-plunder">PLUNDER HER [ENTER]<small>cargo and coin over the side</small></button>
+    <button id="prize-btn-take">TAKE HER [T]<small>sail her, or send her in</small></button>
+    <button id="prize-btn-sink">SINK HER [K]<small>salvage, and down she goes</small></button>
+    <button id="prize-btn-consort">CONSORT [O]<small>she fights beside you</small></button>
+  </div>
+</div>
+
+<div id="great-chart" class="paper" style="display:none">
+  <h3>THE GREAT CHART OF THE REACH — [C] TO CLOSE</h3>
+  <div class="chart-cols">
+    <canvas id="big-chart" width="880" height="480"></canvas>
+    <div id="chart-side"></div>
+  </div>
+  <div class="chart-foot">SAIL HER WITH W/S AND A/D • THE SWEEP IS YOUR LOOKOUT'S GLASS • WANTED PINS ARE LAST REPORTS, NOT PROMISES</div>
 </div>
 
 <div id="bottom-bar">
@@ -191,12 +299,15 @@
     <div class="title-systems">
       14 SHIP CLASSES • 7 SHOT TYPES • 10 SEAS • 30 PORTS • 150 NAMED ISLES • 15 GOODS • 84 LETTERS OF MARQUE<br>
       14 NAMED CAPTAINS • 7 SEA LORDS, EACH UNDER HIS OWN SKY • TREASURE BY CROSSED BEARINGS<br>
-      12 TREASURE CHARTS • 20 REFITS • 6 OFFICERS • 20 FEATS • 8 RANKS
+      12 TREASURE CHARTS • 20 REFITS • 6 OFFICERS • 20 FEATS • 8 RANKS • 4 FACTIONS<br>
+      BOARDING IN ORDERS, THREE ROUNDS • PRIZES PLUNDERED, TAKEN, SUNK OR SAILED IN CONSORT<br>
+      THE ROLLING BROADSIDE — HER HULL HEELS WITH THE SEA, THE DIAL SWEEPS, AND THE GUNS SPEAK ON THE UP-ROLL
     </div>
     <div class="title-controls">
       W/S canvas • A/D helm • mouse drags the camera, wheel zooms • SPACE broadside • G shot<br>
       1/2/3 crew stations (Shift takes a hand off) • F sail plan • E make port • B board<br>
-      T take a bearing at a charted isle • X dig where the bearings cross • L let go
+      T take a bearing at a charted isle • X dig where the bearings cross • L let go • C the great chart<br>
+      In a boarding: 1/2/3 give the order • Over a prize: ENTER plunder • T take • K sink • O consort
     </div>
     <button id="sail-btn">PUT TO SEA</button>
   </div>

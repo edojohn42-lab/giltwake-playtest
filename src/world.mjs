@@ -41,17 +41,22 @@ export function compassPoint(rad) {
 export const WORLD = { width: 9600, depth: 2600, seaWidth: 960 };
 export const seaIndexAt = (x) => clamp(Math.floor(x / WORLD.seaWidth), 0, 9);
 
+// Every sea has a CHARACTER — a trait with a name on the chart and
+// teeth in the sailing: shoal water slows the deep-draught hulls,
+// fog banks cut the sighting distance, tide races shove a hull
+// sideways, squall lines gust, ash weathers canvas, and in the
+// Sovereign Deep every gun reaches a little farther.
 export const SEAS = [
-  { name: 'THE LAMBENT SHALLOWS', windDir: 0.9, windKn: 11, fog: 0x9fc8c0, sky: 0xbfd9c8 },
-  { name: 'THE GULL ROAD', windDir: 1.3, windKn: 13, fog: 0x8fbec4, sky: 0xb9d4dc },
-  { name: 'THE BREAKER CHAIN', windDir: 1.8, windKn: 16, fog: 0x7fb0bd, sky: 0xaacbd8 },
-  { name: 'THE MONSOON STAIR', windDir: 2.4, windKn: 18, fog: 0x74a3b4, sky: 0x9dc2d4 },
-  { name: "THE WIDOW'S DEEP", windDir: 2.9, windKn: 15, fog: 0x6796ab, sky: 0x93bcd2 },
-  { name: 'THE VERMILION EXPANSE', windDir: 3.4, windKn: 12, fog: 0x86a3a8, sky: 0xd8b490 },
-  { name: 'THE ASHEN TIDE', windDir: 3.1, windKn: 14, fog: 0x9a968c, sky: 0xcfc8b8 },
-  { name: 'THE HOWLING MERIDIAN', windDir: 2.2, windKn: 21, fog: 0x7d9aa4, sky: 0xa9c4bc },
-  { name: 'THE GLASS CALM', windDir: 1.6, windKn: 7, fog: 0xaacfc2, sky: 0xd4e4da },
-  { name: 'THE SOVEREIGN DEEP', windDir: 3.8, windKn: 13, fog: 0x7d7484, sky: 0xc9a58e },
+  { name: 'THE LAMBENT SHALLOWS', windDir: 0.9, windKn: 11, fog: 0x9fc8c0, sky: 0xbfd9c8, trait: { name: 'SHOAL WATER', desc: 'Deep-draught hulls (class 9 and up) drag their keels: −18% speed' } },
+  { name: 'THE GULL ROAD', windDir: 1.3, windKn: 13, fog: 0x8fbec4, sky: 0xb9d4dc, trait: { name: 'FAIR WINDS', desc: 'A soldier’s wind, steady astern: +8% speed for every sail' } },
+  { name: 'THE BREAKER CHAIN', windDir: 1.8, windKn: 16, fog: 0x7fb0bd, sky: 0xaacbd8, trait: { name: 'REEF TEETH', desc: 'Grounding on a reef here scrapes the hull, not just the pride' } },
+  { name: 'THE MONSOON STAIR', windDir: 2.4, windKn: 18, fog: 0x74a3b4, sky: 0x9dc2d4, trait: { name: 'CLIMBING SEAS', desc: 'The swell stands taller and the storm bites a watch earlier' } },
+  { name: "THE WIDOW'S DEEP", windDir: 2.9, windKn: 15, fog: 0x6796ab, sky: 0x93bcd2, trait: { name: 'FOG BANKS', desc: 'Sails are sighted late here: lookout range cut near in half' } },
+  { name: 'THE VERMILION EXPANSE', windDir: 3.4, windKn: 12, fog: 0x86a3a8, sky: 0xd8b490, trait: { name: 'ASH ON THE WIND', desc: 'Volcanic ash weathers canvas: sails fray as you sail' } },
+  { name: 'THE ASHEN TIDE', windDir: 3.1, windKn: 14, fog: 0x9a968c, sky: 0xcfc8b8, trait: { name: 'TIDE RACES', desc: 'A cross-set current shoves every hull east on the north half, west on the south' } },
+  { name: 'THE HOWLING MERIDIAN', windDir: 2.2, windKn: 21, fog: 0x7d9aa4, sky: 0xa9c4bc, trait: { name: 'SQUALL LINES', desc: 'The wind comes in gusts and lulls, never steady for long' } },
+  { name: 'THE GLASS CALM', windDir: 1.6, windKn: 7, fog: 0xaacfc2, sky: 0xd4e4da, trait: { name: 'THE GREAT CALM', desc: 'What wind there is, halves itself on the glass' } },
+  { name: 'THE SOVEREIGN DEEP', windDir: 3.8, windKn: 13, fog: 0x7d7484, sky: 0xc9a58e, trait: { name: 'THE LONG GUNS', desc: 'Clear air and a steady sea: every broadside reaches +12% farther' } },
 ];
 
 // Thirty ports, three to a sea. x/z in world yards.
@@ -284,6 +289,33 @@ export function rankOf(score) {
   for (let i = 0; i < RANKS.length; i++) if (score >= RANKS[i].at) r = i;
   return r;
 }
+
+// Four powers keep standings with every privateer in the Reach. Take
+// their ships and they cool; do their work and they warm. A standing
+// runs −100..100 and reads in five words, hostile to friendly.
+export const FACTIONS = [
+  { key: 'factors', name: 'THE LARKSPUR FACTORS', note: 'the guild that writes the letters' },
+  { key: 'company', name: 'THE REACH COMPANY', note: 'chartered hulls, galleons and their cargoes' },
+  { key: 'anchorages', name: 'THE FREE ANCHORAGES', note: 'smugglers, wreckers and ports with no questions' },
+  { key: 'admiralty', name: 'THE ADMIRALTY COURT', note: 'the crown’s law, when it bothers to sail' },
+];
+export function factionLabel(v) {
+  if (v < -55) return 'HOSTILE';
+  if (v < -18) return 'WARY';
+  if (v < 18) return 'NEUTRAL';
+  if (v < 55) return 'WARM';
+  return 'FRIENDLY';
+}
+
+// Boarding is fought in orders, three of them, each with its answer:
+// storming the sterncastle catches men climbing for the shrouds;
+// severing the shrouds drops the rig on a line that stands to hold;
+// and a held deck breaks a rush cold. Move i beats move (i+2) mod 3.
+export const BOARD_MOVES = [
+  { name: 'STORM THE STERNCASTLE', short: 'STORM' },
+  { name: 'HOLD THE MAIN DECK', short: 'HOLD' },
+  { name: 'SEVER THE SHROUDS', short: 'SEVER' },
+];
 
 // The factors' offices hold eighty-four commissions in all: letters of
 // marque against named ships, each with an order, a deadline, a reward.

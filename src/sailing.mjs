@@ -3,7 +3,7 @@
 // the hands on the sails station, cargo dragging at speed, sail damage
 // slowing the rig, and the roll of the hull that gunners time by.
 
-import { WORLD, clamp, wrapAngle } from './world.mjs';
+import { WORLD, ISLES, PORTS, clamp, wrapAngle, seaIndexAt } from './world.mjs';
 import { pointOfSail } from './wind.mjs';
 
 // Tons in the hold against capacity; the Smuggler's Cache (refit 11)
@@ -42,6 +42,9 @@ export function maxSpeedKn(game, ship) {
   const sailF = 0.35 + 0.65 * (ship.sails / ship.sailsMax);
   const planF = ship.sailPlan === 'BATTLE' ? 0.72 : ship.sailPlan === 'SHORT' ? 0.45 : 1;
   let v = 11.5 * ship.def.speed * ship.sailSet * pos.factor * windF * sailF * planF * loadFactor(ship);
+  const homeSea = seaIndexAt(ship.x);
+  if (homeSea === 1) v *= 1.08;                    // FAIR WINDS on the Gull Road
+  if (homeSea === 0 && ship.cls >= 8) v *= 0.82;   // SHOAL WATER drags a deep keel
   if (ship.kind === 'player') {
     v *= trimOf(ship);
     if (ship.refits.has(0)) v *= 1.08;              // Copper Sheathing
@@ -62,14 +65,62 @@ export function stepMotion(game, ship, dt, turn) {
   const units = ship.speedKn * 2.35; // knots to yards a second, game scale
   ship.x += Math.sin(ship.heading) * units * dt;
   ship.z += Math.cos(ship.heading) * units * dt;
+  // TIDE RACES: the Ashen Tide's cross-set shoves every hull sideways,
+  // east on the north half of the sea, west on the south.
+  if (seaIndexAt(ship.x) === 6) ship.x += (ship.z < 0 ? 5.2 : -5.2) * dt;
   // The chart's edges are shoals: they slow and turn a hull, never sink it.
   const m = 60;
   if (ship.z < -WORLD.depth / 2 + m) { ship.z = -WORLD.depth / 2 + m; ship.speedKn *= 0.98; }
   if (ship.z > WORLD.depth / 2 - m) { ship.z = WORLD.depth / 2 - m; ship.speedKn *= 0.98; }
   if (ship.x < m) { ship.x = m; ship.speedKn *= 0.98; }
   if (ship.x > WORLD.width - m) ship.x = WORLD.width - m;
+  groundShip(game, ship, dt);
   ship.rollPhase += dt * (0.55 + game.wind.kn * 0.028 + (game.stormFrac || 0) * 0.5);
   return ship.speedKn;
+}
+
+// Grounding: the charted isles and the port islands are solid shore.
+// A hull that touches is pushed back into deep water and checked hard
+// by the check of the sea; on the Breaker Chain her reefs also take
+// paint and plank (the REEF TEETH trait). A port's harbour mouth faces
+// south, so the southern approach is a dredged channel, not beach.
+function groundShip(game, ship, dt) {
+  for (let ii = 0; ii < ISLES.length; ii++) {
+    const isle = ISLES[ii];
+    const dx = ship.x - isle.x, dz = ship.z - isle.z;
+    const rr = isle.r + 12;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < rr * rr && d2 > 0.01) {
+      const d = Math.sqrt(d2);
+      ship.x = isle.x + (dx / d) * rr;
+      ship.z = isle.z + (dz / d) * rr;
+      ship.speedKn *= Math.max(0, 1 - 3.2 * dt);
+      scrape(game, ship, dt);
+    }
+  }
+  for (let pi = 0; pi < PORTS.length; pi++) {
+    const port = PORTS[pi];
+    if (ship.z > port.z + 30) continue; // in the harbour channel
+    const dx = ship.x - port.x, dz = ship.z - port.z;
+    const rr = 168;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < rr * rr && d2 > 0.01) {
+      const d = Math.sqrt(d2);
+      ship.x = port.x + (dx / d) * rr;
+      ship.z = port.z + (dz / d) * rr;
+      ship.speedKn *= Math.max(0, 1 - 3.2 * dt);
+      scrape(game, ship, dt);
+    }
+  }
+}
+
+function scrape(game, ship, dt) {
+  if (ship.kind !== 'player' || seaIndexAt(ship.x) !== 2) return;
+  ship.hull = Math.max(1, ship.hull - 1.1 * dt);
+  if (!ship.groundT || game.t - ship.groundT > 6) {
+    ship.groundT = game.t;
+    game.events.push({ kind: 'note', text: 'REEF TEETH — SHE GRATES ALONG THE ROCK' });
+  }
 }
 
 // The hull's roll, -1..1, and whether she is on the up-roll — the moment

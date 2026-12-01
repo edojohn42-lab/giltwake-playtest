@@ -14,7 +14,7 @@ import {
   enterPort, leavePort, buyGood, sellGood, buyRefit, hireOfficer, hireHands,
   repair, buyPowder, buyVictuals, acceptLetter,
 } from './economy.mjs';
-import { dist, sideToFire, fireBroadside, startBoarding } from './combat.mjs';
+import { dist, sideToFire, fireBroadside, startBoarding, buildPrize } from './combat.mjs';
 
 const params = new URLSearchParams(location.search);
 const shotMode = params.get('shot');
@@ -37,12 +37,13 @@ addEventListener('keydown', (e) => {
   if (k === ' ') e.preventDefault();
   if (!started) return;
   const pulse = (fn) => { fn(); };
+  if (k === 'c') input.chartToggle = true;
   if (k === 'g') input.cycleShot = true;
-  if (k === 't') input.bearing = true;
+  if (k === 't' && game.mode === 'sail') input.bearing = true;
   if (k === 'b') input.board = true;
   if (k === 'l') input.letGo = true;
   if (k === 'x') input.dig = true;
-  if (k === 'q' || k === ' ') pulse(() => fireBest('P'));
+  if ((k === 'q' || k === ' ') && game.mode === 'sail') pulse(() => fireBest('P'));
   if (k === 'e') {
     if (game.mode === 'port') { leavePort(game); }
     else input.port = true;
@@ -53,8 +54,18 @@ addEventListener('keydown', (e) => {
     hud.showNote(`SAIL PLAN: ${game.player.sailPlan}`, performance.now() / 1000, false);
   }
   if (['1', '2', '3'].includes(k)) {
-    const which = ['sails', 'guns', 'repair'][Number(k) - 1];
-    adjustStation(game, which, e.shiftKey ? -1 : 1);
+    // In a boarding the number keys give the order, not the stations.
+    if (game.mode === 'board') input.boardChoice = Number(k) - 1;
+    else {
+      const which = ['sails', 'guns', 'repair'][Number(k) - 1];
+      adjustStation(game, which, e.shiftKey ? -1 : 1);
+    }
+  }
+  if (game.mode === 'prize') {
+    if (k === 'enter') input.prizeChoice = 'plunder';
+    if (k === 't') input.prizeChoice = 'take';
+    if (k === 'k') input.prizeChoice = 'sink';
+    if (k === 'o') input.prizeChoice = 'consort';
   }
   if (k === 'r' && game.mode === 'over') location.reload();
 });
@@ -72,7 +83,7 @@ addEventListener('wheel', (e) => { camDist = clamp(camDist + e.deltaY * 0.05, 30
 function fireBest(preferred) {
   let best = null, bd = 1e9;
   for (const e of game.enemies) {
-    if (e.sunk) continue;
+    if (e.sunk || e.kind === 'consort') continue; // never fire on our own consort
     const d = dist(game.player, e);
     if (d < bd) { bd = d; best = e; }
   }
@@ -96,6 +107,7 @@ hud.bindPort((act, i) => {
   if (act === 'leave') { leavePort(game); return; }
   if (ok) sfx.coin();
 });
+hud.bindButtons();
 
 // --- staging: the four portraits, built from real game state ------------
 function stageCommon() {
@@ -144,30 +156,67 @@ function stage(name) {
   if (name === 'cover') {
     p.x = 3950; p.z = -120; p.heading = 1.35; p.speedKn = 5.5;
     game.wind.dir = -0.35; game.wind.kn = 14; game.wind.targetDir = -0.35; game.wind.targetKn = 14;
-    const enemy = spawnStagedCaptain(game, 7, p.x + Math.sin(1.35 + 0.6) * 125, p.z + Math.cos(1.35 + 0.6) * 125);
+    const enemy = spawnStagedCaptain(game, 7, p.x + Math.sin(1.35 + 0.85) * 108, p.z + Math.cos(1.35 + 0.85) * 108);
     enemy.heading = 2.4; enemy.sailSet = 0.85; enemy.hull = 74; enemy.crew = 26;
-    game.sighting = { ship: enemy, dist: 125 };
+    game.sighting = { ship: enemy, dist: 108 };
     const banner = { kind: 'banner', big: 'BROADSIDE!', sub: 'THE WHOLE STARBOARD SIDE — CHAIN SHOT' };
     setTimeout(() => {
       fireBroadside(game, p, 'S', enemy, 1);
       game.events.push(banner);
       sfx.boom();
     }, 350);
+    // A second broadside a breath later, so a still taken at any
+    // moment of the staging catches shot in the air and fresh smoke.
+    setTimeout(() => {
+      p.reloadS = 0; p.powder = 6;
+      fireBroadside(game, p, 'S', enemy, 1);
+    }, 2900);
     // Keep the banner on the paper across slow frames (staging only).
     let repeats = 0;
     const iv = setInterval(() => {
       game.events.push(banner);
       if (++repeats >= 5) clearInterval(iv);
     }, 800);
-    orbitYaw = 0.45; camDist = 50; orbitPitch = 0.3;
+    orbitYaw = 0.35; camDist = 50; orbitPitch = 0.3;
   }
-  if (name === 'port') {
-    const port = PORTS[4];
-    p.x = port.x + 30; p.z = port.z + 205; p.heading = 2.6; p.sailSet = 0.1; p.speedKn = 0;
-    p.doubloons = 2650;
-    enterPort(game, 4);
-    hud.refreshPort(game);
-    orbitYaw = -0.7; camDist = 95; orbitPitch = 0.5;
+  if (name === 'board') {
+    // A boarding in its second round: the ships lashed together, the
+    // raking already fired, one order given and answered — the log
+    // shows the fight so far, and the crews mass on both decks.
+    p.x = 3950; p.z = -120; p.heading = 1.35; p.sailSet = 0.5; p.speedKn = 1.0;
+    game.wind.dir = -0.35; game.wind.kn = 13; game.wind.targetDir = -0.35; game.wind.targetKn = 13;
+    const enemy = spawnStagedCaptain(game, 7, p.x + 40, p.z + 30);
+    enemy.crew = 21; enemy.hull = 41; enemy.struck = true; enemy.aiState = 'hold';
+    startBoarding(game, enemy);
+    if (game.board) {
+      game.board.round = 2;
+      game.board.ours = 21; game.board.theirs = 16;
+      game.board.log.push('ROUND 1: STORM THE STERNCASTLE AGAINST HOLD THE MAIN DECK: THROWN BACK, 4 OF OURS AND 2 OF HERS DOWN');
+      game.board.log.push('HER CAPTAIN SHOUTS ORDERS FROM THE STERNCASTLE — THE NEXT PASSAGE DECIDES THE WAIST');
+      game.events.length = 0; // no banner over the portrait
+    }
+    game.sighting = { ship: enemy, dist: 27 };
+    orbitYaw = 0.85; camDist = 62; orbitPitch = 0.24;
+  }
+  if (name === 'prize') {
+    // The prize at the moment of decision: her manifest on the
+    // paper, her hulk alongside, the four dispositions waiting.
+    p.x = 3950; p.z = -120; p.heading = 1.35; p.sailSet = 0.35; p.speedKn = 0.8;
+    game.wind.dir = -0.35; game.wind.kn = 12; game.wind.targetDir = -0.35; game.wind.targetKn = 12;
+    const enemy = spawnStagedCaptain(game, 7, p.x + Math.cos(1.35) * 30, p.z - Math.sin(1.35) * 30);
+    enemy.heading = 1.35; enemy.crew = 9; enemy.struck = true; enemy.aiState = 'hold';
+    enemy.cargo = { 1: 6, 5: 4, 10: 3, 3: 5 }; enemy.cargoTons = 18;
+    game.counters.broadsides = 9; game.counters.hits = 31; game.counters.longestHit = 410;
+    buildPrize(game, enemy);
+    game.events.length = 0;
+    orbitYaw = 0.6; camDist = 66; orbitPitch = 0.36;
+  }
+  if (name === 'chart') {
+    // The great chart open over the same sea the cover sails.
+    p.x = 3950; p.z = -120; p.heading = 1.35; p.speedKn = 4.5;
+    game.wind.dir = -0.35; game.wind.kn = 14; game.wind.targetDir = -0.35; game.wind.targetKn = 14;
+    game.mode = 'chart';
+    orbitYaw = 0.45; camDist = 58; orbitPitch = 0.3;
   }
   if (name === 'lord') {
     // Admiral Sans Merci in the Vermilion Expanse, close aboard — and
@@ -187,27 +236,6 @@ function stage(name) {
       if (++repeats >= 5) clearInterval(iv);
     }, 800);
     orbitYaw = 0.5; camDist = 62; orbitPitch = 0.3;
-  }
-  if (name === 'bearings') {
-    // The third chart, fixed the surveyor's way: bearings laid from
-    // two charted isles, crossed on the chart, lit on the water.
-    const chart = game.charts[game.chartIdx];
-    chart.x = 2450; chart.z = -260; chart.sea = 2;
-    chart.marks = nearestIsles(chart.x, chart.z, 2);
-    chart.bearings = chart.marks.map((mi) => bearingOf(ISLES[mi].x, ISLES[mi].z, chart.x, chart.z));
-    chart.taken = [true, true];
-    chart.fixed = true; chart.fixX = chart.x; chart.fixZ = chart.z;
-    game.chartedIsles.add(chart.marks[0]);
-    game.chartedIsles.add(chart.marks[1]);
-    p.x = chart.x - 115; p.z = chart.z + 62; p.heading = 0.7; p.sailSet = 0.3; p.speedKn = 1.8;
-    const banner = { kind: 'banner', big: 'BEARINGS CROSSED!', sub: `CHART ${chart.n} — THE FIX IS INKED WHERE THE LINES MEET` };
-    game.events.push(banner);
-    let repeats = 0;
-    const iv = setInterval(() => {
-      game.events.push(banner);
-      if (++repeats >= 5) clearInterval(iv);
-    }, 800);
-    orbitYaw = 0.7; camDist = 85; orbitPitch = 0.42;
   }
   if (name === 'results') {
     p.x = 5300; p.z = -300; p.heading = 1.2; p.sailSet = 0.85;
@@ -291,11 +319,23 @@ function frame(nowMs) {
   last = nowMs;
   if (!started) dt = 0;
   // Held keys into the tick's input.
-  input.turn = (keys.has('a') || keys.has('arrowleft') ? -1 : 0) + (keys.has('d') || keys.has('arrowright') ? 1 : 0);
+  // Helm signs, matched to the CHASE CAMERA, not the compass rose: in
+  // this world a rising heading rotates the bow from +z toward +x,
+  // which from the camera astern reads as a swing to screen-LEFT (the
+  // camera's screen-right is (-cos h, 0, sin h), the exact negative of
+  // the bow's turn direction). So LEFT/A takes +1 and RIGHT/D takes -1:
+  // press left, the bow visibly swings left. stepMotion's own sign is
+  // NOT touched — enemy AI and the sim's steer() both rely on +turn
+  // raising the heading toward a desired bearing.
+  input.turn = (keys.has('a') || keys.has('arrowleft') ? 1 : 0) + (keys.has('d') || keys.has('arrowright') ? -1 : 0);
   input.sailUp = keys.has('w') || keys.has('arrowup');
   input.sailDown = keys.has('s') || keys.has('arrowdown');
+  // Button clicks on the boarding and prize screens queue a choice.
+  if (hud.queuedBoard >= 0) { input.boardChoice = hud.queuedBoard; hud.queuedBoard = -1; }
+  if (hud.queuedPrize) { input.prizeChoice = hud.queuedPrize; hud.queuedPrize = ''; }
   if (started) update(game, input, dt);
   input.cycleShot = input.board = input.letGo = input.dig = input.port = input.bearing = false;
+  input.boardChoice = -1; input.prizeChoice = ''; input.chartToggle = false;
   // Effects and sound.
   for (const e of game.effects.splice(0)) {
     sea.spawnEffect(e, game);
@@ -308,21 +348,27 @@ function frame(nowMs) {
   if (game.mode === 'over' && prevMode !== 'over') hud.showResults(game);
   prevMode = game.mode;
   hud.update(game, now);
-  // Camera: over the shoulder, orbiting where the mouse asks.
+  // Camera: over the shoulder, orbiting where the mouse asks. With
+  // a prize lashed alongside — boarding or the prize screen — the
+  // frame widens and looks at the pair of them.
   const p = game.player;
   const yaw = p.heading + orbitYaw + Math.PI;
-  const d = game.mode === 'port' ? camDist + 60 : camDist;
+  const paired = (game.mode === 'board' && game.board) || (game.mode === 'prize' && game.prize);
+  const d = game.mode === 'port' ? camDist + 60 : paired ? camDist + 24 : camDist;
+  const focus = paired
+    ? { x: (p.x + (game.board ? game.board.enemy.x : game.prize.enemy.x)) / 2, z: (p.z + (game.board ? game.board.enemy.z : game.prize.enemy.z)) / 2 }
+    : { x: p.x, z: p.z };
   const camPos = new window.THREE.Vector3(
-    p.x + Math.sin(yaw) * Math.cos(orbitPitch) * d,
+    focus.x + Math.sin(yaw) * Math.cos(orbitPitch) * d,
     10 + Math.sin(orbitPitch) * d,
-    p.z + Math.cos(yaw) * Math.cos(orbitPitch) * d,
+    focus.z + Math.cos(yaw) * Math.cos(orbitPitch) * d,
   );
   const look = new window.THREE.Vector3(
-    p.x + Math.sin(p.heading) * 18, 7, p.z + Math.cos(p.heading) * 18,
+    focus.x + Math.sin(p.heading) * 18, 7, focus.z + Math.cos(p.heading) * 18,
   );
   let target = null, bd = 1e9;
   for (const e of game.enemies) {
-    if (e.sunk) continue;
+    if (e.sunk || e.kind === 'consort') continue;
     const dd = dist(p, e);
     if (dd < bd) { bd = dd; target = e; }
   }

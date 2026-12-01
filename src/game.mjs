@@ -9,7 +9,7 @@ import { WORLD, PORTS, SHOT_TYPES, SEA_LORDS, ISLES, clamp, seaIndexAt } from '.
 import { stepWind } from './wind.mjs';
 import { DAY_SECONDS, MONSOON_SECONDS, CHART_COLS, CHART_ROWS, CHART_CELL, spawnAmbient, spawnLord, logLine } from './state.mjs';
 import { stepMotion } from './sailing.mjs';
-import { stepEnemy, stepBalls, fireBroadside, canBoard, startBoarding, stepBoarding, dist } from './combat.mjs';
+import { stepEnemy, stepBalls, fireBroadside, canBoard, startBoarding, stepBoarding, chooseBoardMove, applyPrizeChoice, dist } from './combat.mjs';
 import { nearestPort, enterPort, digTreasure, takeBearing, nearMark, letGo, checkFeats, currentChart, scoreOf } from './economy.mjs';
 
 export function createInput() {
@@ -17,6 +17,7 @@ export function createInput() {
     turn: 0, sailUp: false, sailDown: false,
     fireP: false, fireS: false, cycleShot: false,
     board: false, dig: false, port: false, letGo: false, bearing: false,
+    boardChoice: -1, prizeChoice: '', chartToggle: false,
   };
 }
 
@@ -80,9 +81,20 @@ export function update(game, input, dt) {
     game.mode = 'over';
   }
 
+  if (game.mode === 'chart') {
+    if (input.chartToggle) game.mode = 'sail';
+    return game;
+  }
+  if (input.chartToggle && game.mode === 'sail') { game.mode = 'chart'; return game; }
+
   if (game.mode === 'board') {
+    if (input.boardChoice >= 0) chooseBoardMove(game, input.boardChoice);
     stepBoarding(game, dt);
     stepBalls(game, dt);
+    return game;
+  }
+  if (game.mode === 'prize') {
+    if (input.prizeChoice) applyPrizeChoice(game, input.prizeChoice);
     return game;
   }
   if (game.mode === 'port') return game;
@@ -107,6 +119,8 @@ export function update(game, input, dt) {
     p.burning -= dt;
     p.sails = Math.max(0, p.sails - 2.2 * dt);
   }
+  // ASH ON THE WIND: in the Vermilion Expanse the canvas frays as she sails.
+  if (seaIndexAt(p.x) === 5 && p.speedKn > 1) p.sails = Math.max(0, p.sails - dt * 0.05);
   // Leaks: a hull under a third strength takes water; repair hands pump.
   if (p.hull < p.hullMax * 0.32 && p.hull > 0) {
     const pump = p.stations.repair * (p.refits.has(7) ? 0.05 : 0.025);
@@ -150,9 +164,11 @@ export function update(game, input, dt) {
     const lord = spawnLord(game, lordIdx);
     game.events.push({ kind: 'banner', big: 'A SEA LORD STIRS', sub: `${lord.captainName.toUpperCase()} SAILS UNDER ${SEA_LORDS[lordIdx].sky.name}` });
   }
-  // The sighting the HUD calls out: nearest named sail within 2600 yards.
+  // The sighting the HUD calls out: nearest named sail within 2600
+  // yards — barely half that in the Widow's Deep, where the FOG BANKS
+  // hide a sail until she is close aboard.
   game.sighting = null;
-  let bestD = 2600;
+  let bestD = sea === 4 ? 1450 : 2600;
   for (const e of game.enemies) {
     if (e.sunk) continue;
     const d = dist(p, e);
@@ -170,18 +186,21 @@ export function update(game, input, dt) {
   if (input.fireP && target) fireBroadside(game, p, 'P', target, game.shotIdx || 0);
   if (input.fireS && target) fireBroadside(game, p, 'S', target, game.shotIdx || 0);
   if (input.board) {
-    const prize = game.enemies.find((e) => canBoard(game, e));
+    const prize = game.enemies.find((e) => e.kind !== 'consort' && canBoard(game, e));
     if (prize) startBoarding(game, prize);
   }
   if (input.letGo) {
-    const struck = game.enemies.find((e) => e.struck && !e.sunk && dist(p, e) < 320);
+    const struck = game.enemies.find((e) => e.kind !== 'consort' && e.struck && !e.sunk && dist(p, e) < 320);
     if (struck) letGo(game, struck);
   }
   game.nearMark = nearMark(game);
   if (input.bearing) takeBearing(game);
   if (input.dig) digTreasure(game);
   const np = nearestPort(game);
-  game.nearPort = np.dist < 120 ? np.idx : -1;
+  // Alongside the island, at her dock: the harbour channel runs south
+  // of every port, and a captain makes port from its mouth, not by
+  // sailing through the beach.
+  game.nearPort = np.dist < 235 ? np.idx : -1;
   if (input.port && game.nearPort >= 0) enterPort(game, game.nearPort);
   const chart = currentChart(game);
   game.nearChart = !!(chart && !chart.dug && chart.fixed &&
@@ -199,7 +218,7 @@ export function update(game, input, dt) {
 export function nearestEnemy(game) {
   let best = null, bd = 1e9;
   for (const e of game.enemies) {
-    if (e.sunk) continue;
+    if (e.sunk || e.kind === 'consort') continue; // never fire on our own consort
     const d = dist(game.player, e);
     if (d < bd) { bd = d; best = e; }
   }

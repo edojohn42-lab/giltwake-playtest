@@ -38,16 +38,20 @@ export function createWind(seed) {
 }
 
 export function stepWind(wind, seaIdx, dt, stormFrac) {
+  wind.t = (wind.t || 0) + dt;
   wind.veerIn -= dt;
   if (wind.veerIn <= 0) {
     const sea = SEAS[seaIdx];
     wind.targetDir = sea.windDir + (wind.rng() - 0.5) * 1.1;
     wind.targetKn = clamp(sea.windKn + (wind.rng() - 0.5) * 7 + stormFrac * 14, 4, 38);
+    if (seaIdx === 8) wind.targetKn *= 0.5; // THE GREAT CALM halves its own wind
     wind.veerIn = 18 + wind.rng() * 26;
   }
   const k = 1 - Math.exp(-dt / 9);
   wind.dir += wrapAngle(wind.targetDir - wind.dir) * k;
   wind.kn += (wind.targetKn - wind.kn) * k;
+  // SQUALL LINES on the Howling Meridian: the wind breathes in gusts.
+  if (seaIdx === 7) wind.kn = clamp(wind.kn + Math.sin(wind.t * 0.55) * 9 * dt, 4, 40);
   // The glass falls as the monsoon closes in, steadies otherwise.
   const glassTarget = 30.1 - stormFrac * 1.5 + Math.sin(wind.veerIn * 0.7) * 0.03;
   wind.glass += (glassTarget - wind.glass) * (1 - Math.exp(-dt / 20));
