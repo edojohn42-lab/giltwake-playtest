@@ -115,45 +115,156 @@ export function buildShipMesh(ship) {
   const grp = new T.Group();
   const wood = new T.MeshStandardMaterial({
     map: woodTexture(ship.kind === 'lord' ? '#4a3826' : '#8a5a30', 'rgba(30,18,8,0.4)'),
-    color: ship.kind === 'lord' ? 0x9a8d80 : 0xffffff, roughness: 0.78, flatShading: true,
+    color: ship.kind === 'lord' ? 0x9a8d80 : 0xffffff, roughness: 0.78, flatShading: true, side: T.DoubleSide,
   });
   const dark = new T.MeshStandardMaterial({ color: 0x2e2118, roughness: 0.85, flatShading: true });
   const gold = new T.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.35, metalness: 0.6, flatShading: true });
-  const hull = shadowed(new T.Mesh(new T.BoxGeometry(wid, hgt, len), wood));
-  hull.position.y = hgt / 2 - 1.2;
-  grp.add(hull);
-  const bowGeo = new T.ConeGeometry(wid * 0.71, len * 0.42, 4);
-  bowGeo.rotateX(Math.PI / 2); bowGeo.rotateY(Math.PI / 4);
-  const bow = shadowed(new T.Mesh(bowGeo, wood));
-  bow.scale.set(1, 0.62, 1);
-  bow.position.set(0, hgt / 2 - 1.2, len / 2 + len * 0.16);
-  grp.add(bow);
-  // Sheer rails, a sterncastle with a lit gallery, a forecastle.
-  for (let s = -1; s <= 1; s += 2) {
-    const rail = shadowed(new T.Mesh(new T.BoxGeometry(0.55, 0.55, len * 1.02), dark));
-    rail.position.set(s * (wid / 2 - 0.1), hgt - 0.55, 0);
-    grp.add(rail);
+  // The hull, lofted from true sections where v8 shipped a slab box
+  // and a four-sided cone: a counter stern under a flat transom,
+  // bilges that round under amidships, a stem that curves up and
+  // rakes toward the bowsprit, and a sheer line climbing toward both
+  // ends, with the bulwark carried up and returned inside to a cap
+  // rail. The planking follows the sections, so she reads as a boat
+  // from every quarter.
+  const D = hgt - 1.2; // the working deck amidships; the crew stand on it
+  const B = wid / 2;
+  const stations = [
+    // z, half-beam as a fraction of B, keel y, sheer (deck-edge) y
+    [-len / 2, 0.84, 1.7, D + 1.15],
+    [-len / 2 + len * 0.08, 0.97, 0.2, D + 0.72],
+    [-len / 2 + len * 0.2, 1.0, -0.9, D + 0.3],
+    [-len * 0.2, 1.0, -1.2, D],
+    [0, 1.0, -1.2, D],
+    [len * 0.2, 1.0, -1.2, D],
+    [len / 2 - len * 0.18, 0.97, -1.05, D + 0.22],
+    [len / 2 - len * 0.08, 0.86, -0.55, D + 0.55],
+    [len / 2 + len * 0.02, 0.62, 0.5, D + 0.95],
+    [len / 2 + len * 0.09, 0.34, 1.9, D + 1.25],
+    [len / 2 + len * 0.14, 0.05, 3.1, D + 1.42],
+  ].map(([z, bf, keel, sheer]) => ({ z, b: bf * B, keel, sheer }));
+  // One section as [x, y] pairs: from the port inner bulwark, over
+  // the cap rail, down the topsides, under the keel and up the
+  // starboard side to its own inner bulwark.
+  const sectionPts = (st) => {
+    const r = st.sheer - st.keel;
+    return [
+      [-0.9, st.sheer + 0.02], [-1.02, st.sheer + 0.62], [-0.97, st.sheer],
+      [-1.0, st.keel + r * 0.55], [-0.86, st.keel + r * 0.3], [-0.52, st.keel + r * 0.05],
+      [0, st.keel],
+      [0.52, st.keel + r * 0.05], [0.86, st.keel + r * 0.3], [1.0, st.keel + r * 0.55],
+      [0.97, st.sheer], [1.02, st.sheer + 0.62], [0.9, st.sheer + 0.02],
+    ].map(([f, y]) => [f * st.b, y]);
+  };
+  // The hull's half-beam at a given height on a station, read off
+  // the section profile — the wale band below rides on this.
+  const halfWidthAt = (st, y) => {
+    const r = st.sheer - st.keel;
+    const prof = [[st.keel + r * 0.05, 0.52], [st.keel + r * 0.3, 0.86],
+      [st.keel + r * 0.55, 1.0], [st.sheer, 0.97]];
+    if (y <= prof[0][0]) return prof[0][1] * st.b;
+    for (let i = 1; i < prof.length; i++) {
+      if (y <= prof[i][0]) {
+        const f = (y - prof[i - 1][0]) / (prof[i][0] - prof[i - 1][0]);
+        return (prof[i - 1][1] + (prof[i][1] - prof[i - 1][1]) * f) * st.b;
+      }
+    }
+    return 0.97 * st.b;
+  };
+  // A lofted surface through rows of [x, y, z] points.
+  function loftGeometry(rows, uOf, vOf, flip = false) {
+    const pos = [], uv = [], idx = [];
+    const n = rows[0].length;
+    rows.forEach((row, ri) => {
+      row.forEach((p, pi) => {
+        pos.push(p[0], p[1], p[2]);
+        uv.push(uOf(p, ri, pi), vOf(p, ri, pi));
+      });
+    });
+    for (let ri = 0; ri < rows.length - 1; ri++) {
+      for (let pi = 0; pi < n - 1; pi++) {
+        const a = ri * n + pi, b = a + 1, c = a + n, d = c + 1;
+        if (flip) idx.push(a, c, b, b, c, d);
+        else idx.push(a, b, c, b, d, c);
+      }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('uv', new T.BufferAttribute(new Float32Array(uv), 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
   }
-  const stern = shadowed(new T.Mesh(new T.BoxGeometry(wid * 0.92, hgt * 0.78, len * 0.22), dark));
-  stern.position.set(0, hgt * 0.85, -len / 2 + len * 0.1);
+  const hullRows = stations.map((st) => sectionPts(st).map(([x, y]) => [x, y, st.z]));
+  const hull = shadowed(new T.Mesh(
+    loftGeometry(hullRows, (p) => (p[2] + len / 2) / 7, (p, ri, pi) => pi / 12 * 1.6), wood));
+  grp.add(hull);
+  // The deck, laid along the sheer between the inner bulwarks.
+  const deckRows = stations.map((st) => [
+    [-0.9 * st.b, st.sheer + 0.02, st.z], [0.9 * st.b, st.sheer + 0.02, st.z],
+  ]);
+  const deck = shadowed(new T.Mesh(
+    loftGeometry(deckRows, (p) => (p[2] + len / 2) / 7, (p, ri, pi) => pi * 0.8, true), wood));
+  grp.add(deck);
+  // The transom: a flat panel closing the counter stern, its
+  // outline the first section itself.
+  const trPts = sectionPts(stations[0]).slice(1, 12);
+  const trShape = new T.Shape();
+  trShape.moveTo(trPts[0][0], trPts[0][1]);
+  for (let i = 1; i < trPts.length; i++) trShape.lineTo(trPts[i][0], trPts[i][1]);
+  trShape.closePath();
+  const transom = shadowed(new T.Mesh(new T.ShapeGeometry(trShape), dark));
+  transom.rotation.y = Math.PI;
+  transom.position.z = -len / 2 - 0.03;
+  grp.add(transom);
+  // A sterncastle set forward of the transom, so the gallery row
+  // below is read on the flat stern and not buried in the block.
+  const stern = shadowed(new T.Mesh(new T.BoxGeometry(wid * 0.92, hgt * 0.78, len * 0.18), dark));
+  stern.position.set(0, hgt * 0.85, -len / 2 + len * 0.13);
   grp.add(stern);
-  const gallery = new T.Mesh(new T.PlaneGeometry(wid * 0.7, 1.7),
+  // The gallery: a lit row of windows across the transom, divided
+  // by mullions over a gilded sill.
+  const gallery = new T.Mesh(new T.PlaneGeometry(wid * 0.72, 1.25),
     new T.MeshStandardMaterial({ color: 0xffca7a, emissive: 0xa86a1c, emissiveIntensity: 0.7 }));
-  gallery.position.set(0, hgt * 0.9, -len / 2 - len * 0.005 - 0.06);
+  gallery.position.set(0, D + 0.55, -len / 2 - 0.1);
   gallery.rotation.y = Math.PI;
   grp.add(gallery);
-  const fore = shadowed(new T.Mesh(new T.BoxGeometry(wid * 0.8, hgt * 0.4, len * 0.16), wood));
-  fore.position.set(0, hgt * 0.72, len / 2 - len * 0.05);
+  for (const fx of [-0.24, 0, 0.24]) {
+    const mull = new T.Mesh(new T.BoxGeometry(0.16, 1.25, 0.07), dark);
+    mull.position.set(fx * wid, D + 0.55, -len / 2 - 0.13);
+    grp.add(mull);
+  }
+  const sill = new T.Mesh(new T.BoxGeometry(wid * 0.78, 0.16, 0.1), gold);
+  sill.position.set(0, D - 0.14, -len / 2 - 0.1);
+  grp.add(sill);
+  const fore = shadowed(new T.Mesh(new T.BoxGeometry(wid * 0.8, hgt * 0.42, len * 0.16), wood));
+  fore.position.set(0, hgt * 0.8, len / 2 - len * 0.05);
   grp.add(fore);
-  // A gilded figurehead reaching over the bow wave.
+  // A gilded figurehead reaching over the bow wave, bent to the
+  // new raked stem.
   const figure = new T.Mesh(new T.ConeGeometry(0.85, 4.6, 6), gold);
   figure.rotation.x = Math.PI / 2.6;
-  figure.position.set(0, hgt * 0.42, len / 2 + len * 0.3);
+  figure.position.set(0, hgt * 0.66, len / 2 + len * 0.17);
   grp.add(figure);
-  const stripe = new T.Mesh(new T.BoxGeometry(wid + 0.15, 0.8, len * 0.98),
-    new T.MeshStandardMaterial({ color: ship.kind === 'player' ? 0xd9a441 : 0x3a3f45, roughness: 0.5 }));
-  stripe.position.y = hgt - 1.4;
-  grp.add(stripe);
+  // Cathead beams at the bow, angled out over the water.
+  for (let s = -1; s <= 1; s += 2) {
+    const cat = shadowed(new T.Mesh(new T.BoxGeometry(2.8, 0.42, 0.5), dark));
+    cat.position.set(s * wid * 0.34, hgt + 0.75, len / 2 - len * 0.05);
+    cat.rotation.z = -s * 0.38;
+    grp.add(cat);
+  }
+  // The wale band, lofted along the topsides at strake height
+  // where v8 wrapped a slab box around the hull.
+  const waleMat = new T.MeshStandardMaterial({
+    color: ship.kind === 'player' ? 0xd9a441 : 0x3a3f45, roughness: 0.5, side: T.DoubleSide,
+  });
+  for (let s = -1; s <= 1; s += 2) {
+    const rows = stations.slice(0, 10).map((st) => [
+      [s * (halfWidthAt(st, hgt - 1.35) + 0.07), hgt - 1.35, st.z],
+      [s * (halfWidthAt(st, hgt - 2.1) + 0.07), hgt - 2.1, st.z],
+    ]);
+    const wale = new T.Mesh(loftGeometry(rows, (p) => (p[2] + len / 2) / 7, (p, ri, pi) => pi * 0.2), waleMat);
+    grp.add(wale);
+  }
   // Deck cargo: barrels and crates amidships, a ship's boat astern.
   const barrelGeo = new T.CylinderGeometry(0.95, 0.95, 1.9, 7);
   for (let i = 0; i < 3; i++) {
@@ -167,6 +278,15 @@ export function buildShipMesh(ship) {
   const boat = shadowed(new T.Mesh(new T.BoxGeometry(2.6, 1.1, 7.5), dark));
   boat.position.set(0, hgt + 0.9, -len * 0.3);
   grp.add(boat);
+  // A deck grating forward of the mainmast, slats over a dark well.
+  const grat = shadowed(new T.Mesh(new T.BoxGeometry(3.6, 0.16, 2.8), dark));
+  grat.position.set(0, hgt - 1.05, len * 0.24);
+  grp.add(grat);
+  for (let i = 0; i < 5; i++) {
+    const slat = new T.Mesh(new T.BoxGeometry(3.6, 0.07, 0.3), wood);
+    slat.position.set(0, hgt - 0.94, len * 0.24 - 1.1 + i * 0.55);
+    grp.add(slat);
+  }
   // The ship's wheel on its pedestal, aft.
   const wheel = shadowed(new T.Mesh(new T.TorusGeometry(1.15, 0.17, 6, 12), dark));
   wheel.position.set(0, hgt + 0.7, -len * 0.34);
@@ -185,14 +305,30 @@ export function buildShipMesh(ship) {
   const binnacle = shadowed(new T.Mesh(new T.BoxGeometry(0.9, 1.5, 0.9), dark));
   binnacle.position.set(0, hgt + 0.1, -len * 0.34 + 2.6);
   grp.add(binnacle);
-  for (let s = -1; s <= 1; s += 2) {
-    const lampPost = new T.Mesh(new T.CylinderGeometry(0.14, 0.14, 2.6, 5), dark);
-    lampPost.position.set(s * wid * 0.3, hgt * 1.28, -len / 2 - 0.4);
-    grp.add(lampPost);
-    const lamp = new T.Mesh(new T.SphereGeometry(0.52, 7, 6),
+  // Three stern lanterns across the transom cap — one at each
+  // quarter and a taller one at the centre, as a flagship wears them.
+  const lantern = (x, topY) => {
+    const post = new T.Mesh(new T.CylinderGeometry(0.13, 0.13, topY - (D + 1.55), 5), dark);
+    post.position.set(x, (topY + D + 1.55) / 2, -len / 2 - 0.18);
+    grp.add(post);
+    const globe = new T.Mesh(new T.SphereGeometry(0.52, 7, 6),
       new T.MeshStandardMaterial({ color: 0xffca7a, emissive: 0xa86a1c, emissiveIntensity: 0.9 }));
-    lamp.position.set(s * wid * 0.3, hgt * 1.28 + 1.5, -len / 2 - 0.4);
-    grp.add(lamp);
+    globe.position.set(x, topY, -len / 2 - 0.18);
+    grp.add(globe);
+  };
+  lantern(-wid * 0.32, D + 2.6);
+  lantern(wid * 0.32, D + 2.6);
+  lantern(0, D + 3.0);
+  // A railing across the poop's after edge, posts and a top rail.
+  const poopZ = -len / 2 + len * 0.045;
+  const poopTop = hgt * 0.85 + hgt * 0.39;
+  const railTop = shadowed(new T.Mesh(new T.BoxGeometry(wid * 0.78, 0.15, 0.15), dark));
+  railTop.position.set(0, poopTop + 0.88, poopZ);
+  grp.add(railTop);
+  for (const fx of [-0.36, -0.12, 0.12, 0.36]) {
+    const post = new T.Mesh(new T.BoxGeometry(0.14, 0.88, 0.14), dark);
+    post.position.set(fx * wid, poopTop + 0.44, poopZ);
+    grp.add(post);
   }
   // Crew on deck: coats by faction, hands at the guns and the braces,
   // the captain alone on the sterncastle.
@@ -220,9 +356,9 @@ export function buildShipMesh(ship) {
   crewFigure(coat, -wid * 0.2, deckY, len * 0.14, 1.2);
   crewFigure(coat, wid * 0.18, deckY, len * 0.3, -1.1);
   if (ship.kind === 'player' || ship.kind === 'lord' || ship.kind === 'captain') {
-    crewFigure(0xa8232a, 0, hgt * 1.24, -len / 2 + len * 0.1, Math.PI); // the captain, aft
+    crewFigure(0xa8232a, -wid * 0.22, hgt * 1.24, -len / 2 + len * 0.1, Math.PI); // the captain, aft at the taffrail, clear of the spanker's swing
     crewFigure(coat, 0.4, deckY, -len * 0.34 + 1.8, Math.PI);          // the helmsman
-    crewFigure(coat, -wid * 0.1, hgt * 0.92, len / 2 - len * 0.05, 0); // the lookout, forward
+    crewFigure(coat, -wid * 0.1, hgt * 1.01, len / 2 - len * 0.05, 0); // the lookout, on the forecastle
   }
   // Cannon snouts along both broadsides.
   const gunGeo = new T.CylinderGeometry(0.32, 0.38, 2.6, 6);
@@ -275,29 +411,73 @@ export function buildShipMesh(ship) {
   bowsprit.position.set(0, hgt + 2.6, len / 2 + len * 0.18);
   grp.add(bowsprit);
   const sailMat = new T.MeshStandardMaterial({ map: tex, side: T.DoubleSide, roughness: 0.95, flatShading: true });
-  const jibGeo = new T.BufferGeometry();
-  jibGeo.setAttribute('position', new T.BufferAttribute(new Float32Array([
-    0, hgt + 3.4, len / 2 + len * 0.38,
-    0, hgt + mh - 4.5, mastZs[mastZs.length - 1] + 0.3,
-    0, hgt + 1.2, len / 2 - 1,
-  ]), 3));
-  jibGeo.setAttribute('uv', new T.BufferAttribute(new Float32Array([0, 0, 1, 1, 0, 1]), 2));
-  jibGeo.computeVertexNormals();
-  const jib = shadowed(new T.Mesh(jibGeo, sailMat));
+  // A spar laid between two points, for the gaff and the boom.
+  const sparBetween = (a, b, r) => {
+    const va = new T.Vector3(a[0], a[1], a[2]);
+    const vb = new T.Vector3(b[0], b[1], b[2]);
+    const dir = vb.clone().sub(va);
+    const m = shadowed(new T.Mesh(new T.CylinderGeometry(r, r * 1.15, dir.length(), 5), spar));
+    m.position.copy(va).addScaledVector(dir, 0.5);
+    m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir.normalize());
+    grp.add(m);
+    return m;
+  };
+  // The jib, bent to the forestay: where v8 flew one flat triangle
+  // that read as a board, the cloth is now a five-by-five grid over
+  // the same three corners, bellied to leeward with a roached leech,
+  // so the light breaks across it from ahead, astern and the side.
+  const jibA = [0, hgt + 3.4, len / 2 + len * 0.38];
+  const jibB = [0, hgt + mh - 4.5, mastZs[mastZs.length - 1] + 0.3];
+  const jibC = [0, hgt + 1.2, len / 2 - 1];
+  const jibRows = [];
+  const JR = 5, JS = 5;
+  for (let r = 0; r <= JR; r++) {
+    const fr = r / JR;
+    const luff = jibA.map((a, i) => a + (jibB[i] - a) * fr);
+    const leech = jibC.map((c, i) => c + (jibB[i] - c) * fr);
+    const row = [];
+    for (let s = 0; s <= JS; s++) {
+      const fs = s / JS;
+      const p = luff.map((l, i) => l + (leech[i] - l) * fs);
+      const belly = Math.sin(Math.PI * fs) * Math.sin(Math.PI * (0.12 + 0.76 * fr)) * (1 - fr * 0.85) * 1.15;
+      row.push([p[0] + belly, p[1], p[2]]);
+    }
+    jibRows.push(row);
+  }
+  const jib = shadowed(new T.Mesh(
+    loftGeometry(jibRows, (p, ri, pi) => pi / JS, (p, ri, pi) => ri / JR), sailMat));
   grp.add(jib);
   sails.push({ mesh: jib, base: null, phase: 9, noFurl: true });
-  // The spanker aft: a fore-and-aft sail on the aftermost mast, the
-  // canvas v7's manifest promised and never bent on.
+  // The spanker aft: a true gaff sail where v8 bent on one flat
+  // triangle that sloped like a ramp into the sea. Four corners —
+  // throat and peak along the gaff, tack and clew along the boom —
+  // two real spars to hang it from, and a six-by-four grid of cloth
+  // bellied off the mast, so from the chase camera astern she reads
+  // as a sail on its spars, not a board.
   const aftZ = mastZs[0];
-  const spankerGeo = new T.BufferGeometry();
-  spankerGeo.setAttribute('position', new T.BufferAttribute(new Float32Array([
-    0, hgt + mh - 2.2, aftZ - 0.3,
-    0, hgt + 1.4, -len / 2 + 1.2,
-    0, hgt + mh * 0.42, aftZ - 0.45,
-  ]), 3));
-  spankerGeo.setAttribute('uv', new T.BufferAttribute(new Float32Array([0, 0, 1, 1, 0, 1]), 2));
-  spankerGeo.computeVertexNormals();
-  const spanker = shadowed(new T.Mesh(spankerGeo, sailMat));
+  const spThroat = [0, hgt + mh * 0.8, aftZ - 0.35];
+  const spPeak = [0, hgt + mh * 0.96, aftZ - (len / 2 + aftZ) * 0.52];
+  const spClew = [0, hgt + 2.1, -len / 2 + 0.4];
+  const spTack = [0, hgt + 2.0, aftZ - 0.45];
+  sparBetween(spThroat, spPeak, 0.2);                        // the gaff
+  sparBetween(spTack, [0, hgt + 2.15, -len / 2 - 0.5], 0.24); // the boom, out over the stern
+  const spRows = [];
+  const SR = 4, SS = 6;
+  for (let r = 0; r <= SR; r++) {
+    const fr = r / SR;
+    const row = [];
+    for (let s = 0; s <= SS; s++) {
+      const fs = s / SS;
+      const top = spThroat.map((a, i) => a + (spPeak[i] - a) * fs);
+      const bot = spTack.map((a, i) => a + (spClew[i] - a) * fs);
+      const p = top.map((t, i) => t + (bot[i] - t) * fr);
+      const belly = Math.sin(Math.PI * fs) * Math.sin(Math.PI * fr) * 0.95;
+      row.push([p[0] + belly, p[1], p[2]]);
+    }
+    spRows.push(row);
+  }
+  const spanker = shadowed(new T.Mesh(
+    loftGeometry(spRows, (p, ri, pi) => pi / SS * 1.2, (p, ri, pi) => 1 - ri / SR), sailMat));
   grp.add(spanker);
   sails.push({ mesh: spanker, base: null, phase: 11, noFurl: true });
   // Rigging: stays and shrouds in taut dark lines, with ratlines
@@ -317,10 +497,28 @@ export function buildShipMesh(ship) {
       }
     }
   }
+  // The spanker's peak halyard, from the aft masthead to the
+  // gaff's tip, and its sheet, worked from the clew to the cap.
+  rig.push(0, topY, aftZ, spPeak[0], spPeak[1], spPeak[2]);
+  rig.push(spClew[0], spClew[1], spClew[2], 0, D + 1.7, -len / 2 - 0.1);
   const rigGeo = new T.BufferGeometry();
   rigGeo.setAttribute('position', new T.BufferAttribute(new Float32Array(rig), 3));
   const rigging = new T.LineSegments(rigGeo, new T.LineBasicMaterial({ color: 0x14100c, transparent: true, opacity: 0.8 }));
   grp.add(rigging);
+  // Channels where the shrouds land, with deadeyes seized along
+  // them — the black ledges a broadside view reads first.
+  for (const mz of mastZs) {
+    for (let s = -1; s <= 1; s += 2) {
+      const chan = shadowed(new T.Mesh(new T.BoxGeometry(1.5, 0.22, 4.6), dark));
+      chan.position.set(s * (wid / 2 + 0.35), hgt - 0.15, mz);
+      grp.add(chan);
+      for (const dz of [-1.6, 0, 1.6]) {
+        const eye = new T.Mesh(new T.BoxGeometry(0.36, 0.52, 0.36), dark);
+        eye.position.set(s * (wid / 2 + 0.6), hgt - 0.72, mz + dz);
+        grp.add(eye);
+      }
+    }
+  }
   // Ensign at the main masthead, and a white flag when she has struck.
   const flagGeo = new T.PlaneGeometry(3.6, 2.2, 5, 1);
   const flag = new T.Mesh(flagGeo, new T.MeshLambertMaterial({
